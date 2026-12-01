@@ -42,7 +42,6 @@ required-version = ">=0.13.4"
 exclude-newer = "7 days"
 # Security fixes that cannot wait out the quarantine: these releases drop the root behind
 # the compromised eMudhra intermediates. Remove once they are older than 7 days.
-exclude-newer-package = { certifi = false, pip = false }
 # Security floors (eMudhra CA compromise, 2026-10-19), also enforced by the shared
 # dependency guard in Deliverome-Project/.github.
 # Pillow 13 (via matplotlib) and filelock 4.2.1 (via pip-audit's cachecontrol) fix CVEs that
