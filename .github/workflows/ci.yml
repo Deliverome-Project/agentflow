@@ -18,6 +18,7 @@ jobs:
         with:
           version: "0.13.4"
       - run: python3 scripts/check_dependency_age.py
+      - run: python3 scripts/check_file_sizes.py
       - run: uv sync --locked --python ${{ matrix.python }}
       - run: uv run ruff check .
       - run: uv run pytest -q
@@ -49,7 +50,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libopengl0 libxkbcommon0
       - run: python3 scripts/check_dependency_age.py
       - run: uv sync --locked --extra gui --python 3.14
-      - run: uv run pytest tests/test_desktop.py tests/test_workbench.py -q
+      - run: uv run pytest -q
         env:
           QT_QPA_PLATFORM: offscreen
           MPLBACKEND: Agg
@@ -64,7 +65,7 @@ jobs:
           version: "0.13.4"
       - run: python3 scripts/check_dependency_age.py
       - run: uv sync --locked --extra gui --python 3.14
-      - run: uv run --locked pytest tests/test_desktop.py tests/test_workbench.py -q
+      - run: uv run --locked pytest -q
         env:
           QT_QPA_PLATFORM: offscreen
           MPLBACKEND: Agg
