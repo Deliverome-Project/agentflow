@@ -130,6 +130,11 @@ def parser():
     demo = commands.add_parser("demo", help="Generate a fully synthetic multi-channel screen and controls")
     demo.add_argument("--out", required=True)
     commands.add_parser("schema", help="Print the JSON Schema for Agentflow gating recipes")
+    diff_cmd = commands.add_parser("diff", help="Summarize analytical and review differences between two recipes")
+    diff_cmd.add_argument("old_recipe", help="Baseline recipe (YAML or JSON)")
+    diff_cmd.add_argument("new_recipe", help="Updated recipe (YAML or JSON)")
+    diff_cmd.add_argument("--sample", help="Optional FCS file to compute per-gate event count deltas")
+    diff_cmd.add_argument("--json", action="store_true", dest="as_json", help="Emit machine-readable JSON")
     return result
 
 
@@ -340,6 +345,15 @@ def main(argv=None):
             from .schema import recipe_json_schema
 
             print(json.dumps(recipe_json_schema(), indent=2))
+        elif args.command == "diff":
+            from .recipe_diff import diff_recipes, format_recipe_diff
+
+            report = diff_recipes(
+                load_recipe(args.old_recipe),
+                load_recipe(args.new_recipe),
+                sample_path=args.sample,
+            )
+            print(json.dumps(report, indent=2) if args.as_json else format_recipe_diff(report))
         elif args.command == "sheet":
             from .sheet_builder import build_sample_sheet
 
