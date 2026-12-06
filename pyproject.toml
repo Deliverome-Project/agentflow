@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agentflow-cytometry"
-version = "0.10.0"
+version = "1.0.0"
 readme = "README.md"
 description = "Reproducible flow cytometry screens with an optional desktop gate editor"
 authors = [{name = "Becca Carlson"}]
@@ -16,6 +16,12 @@ dependencies = ["numpy>=2,<3", "pandas>=2.2,<4", "matplotlib>=3.9,<4",
     "networkx>=3.3", "psutil>=7", "pyarrow>=18", "scipy>=1.14", "PyYAML>=6,<7"
 ]
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/agentflow/_vendor/flowkit/LICENSE", "src/agentflow/assets/fonts/*-OFL.txt"]
+
+[project.urls]
+Homepage = "https://github.com/Deliverome-Project/agentflow"
+Repository = "https://github.com/Deliverome-Project/agentflow"
+Issues = "https://github.com/Deliverome-Project/agentflow/issues"
+Changelog = "https://github.com/Deliverome-Project/agentflow/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 gui = ["PySide6>=6.7,<7"]
@@ -33,6 +39,8 @@ packages = ["src/agentflow"]
 
 [tool.hatch.build.targets.sdist]
 only-include = [
+    ".zenodo.json",
+    "CHANGELOG.md",
     "CITATION.cff",
     "CREDITS.md",
     "LICENSE",

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import __version__
 from .batch import AnalysisCancelled, run_batch
 from .compensation import control_diagnostics, estimate_controls, load_matrix, matrix_diagnostic, save_matrix
 from .engine import build_strategy, evaluate, flowkit, load_recipe, prepare, validate
@@ -15,6 +16,7 @@ from .workflow import default_transform, inspect_sample, scaffold
 
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
+    result.add_argument("-V", "--version", action="version", version=f"agentflow {__version__}")
     commands = result.add_subparsers(dest="command", required=True)
     commands.add_parser("gui", help="Open or import an analysis through the desktop launcher")
     summary = commands.add_parser(

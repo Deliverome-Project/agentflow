@@ -1,6 +1,8 @@
 cff-version: 1.2.0
 message: "Please cite the original FlowKit paper below when using Agentflow, and identify the Agentflow version or commit."
 title: "Agentflow: reproducible flow cytometry analysis"
+version: "1.0.0"
+date-released: "2026-12-06"
 type: software
 repository-code: "https://github.com/Deliverome-Project/agentflow"
 doi: "10.5281/zenodo.23718421"

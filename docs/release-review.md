@@ -7,15 +7,16 @@ licenses and copyright notices unchanged.
 
 ## Current status
 
-The repository is public. Agentflow v0.10.0 (commit `19863da`) was released on
-GitHub on 2026-10-28 and archived on Zenodo:
+The repository is public. Package version `1.0.0` is prepared on `main`
+(see [CHANGELOG.md](../CHANGELOG.md)). The previous public release, Agentflow
+v0.10.0 (commit `19863da`), was released on GitHub on 2026-10-28 and archived on
+Zenodo:
 
-- Version DOI (v0.10.0): [10.5281/zenodo.23718422](https://doi.org/10.5281/zenodo.23718422)
 - Concept DOI (all versions): [10.5281/zenodo.23718421](https://doi.org/10.5281/zenodo.23718421)
+- Version DOI (v0.10.0): [10.5281/zenodo.23718422](https://doi.org/10.5281/zenodo.23718422)
 
-Zenodo archives are permanent. Publication does not resolve the open items
-below, and this document records packaging scope and unresolved provenance,
-not legal clearance.
+Zenodo archives are permanent. This document records packaging scope, resolved
+provenance, and automated checks, not legal advice.
 
 ## Resolved release items
 

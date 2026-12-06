@@ -1,12 +1,16 @@
 name: security
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
   schedule:
     - cron: '23 8 * * 1'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 env:
   UV_EXCLUDE_NEWER: "7 days"
 jobs:
@@ -15,6 +19,7 @@ jobs:
       matrix:
         python: ["3.14"]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -22,6 +27,8 @@ jobs:
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
           version: "0.13.4"
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
       - name: Verify all locked artifact ages and hashes before installation
         run: python3 scripts/check_dependency_age.py
       - run: uv sync --locked --group security --group build --extra gui --python ${{ matrix.python }}
@@ -31,6 +38,7 @@ jobs:
         run: uv run --locked --group security pip-audit --strict --no-deps --disable-pip -r /tmp/agentflow-audit.txt
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,6 +54,8 @@ jobs:
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
           version: "0.13.4"
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
       - run: python3 scripts/check_dependency_age.py
       - run: uv sync --locked --group build --python 3.14
       - run: uv build --no-build-isolation
