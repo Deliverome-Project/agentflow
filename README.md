@@ -24,19 +24,18 @@ FlowKit provides the underlying analysis engine:
 To cite Agentflow itself, use the Zenodo concept DOI, which always resolves to
 the latest archived version:
 [doi:10.5281/zenodo.23718421](https://doi.org/10.5281/zenodo.23718421).
-Each release also has its own version DOI on Zenodo; v0.10.0 is
-[10.5281/zenodo.23718422](https://doi.org/10.5281/zenodo.23718422).
+Each release also mints its own version DOI on Zenodo (for example, v0.10.0 is
+[10.5281/zenodo.23718422](https://doi.org/10.5281/zenodo.23718422)).
 See [scientific credits and methods wording](CREDITS.md) and
 [CITATION.cff](CITATION.cff) for the full author list and reference.
 
 ## AI assistance disclosure
 
 AI coding assistants have been used to help write this package's code and
-documentation. OpenAI Codex assisted with the attribution documentation and
-export changes in this update. This is a disclosure about this package's
-development, not a claim about how the upstream software was written. A complete
-historical inventory of AI tools, model versions, and per-file contributions is
-not maintained. The human maintainer remains responsible for release decisions
+documentation. This is a disclosure about this package's development, not a
+claim about how the upstream software was written. A complete historical
+inventory of AI tools, model versions, and per-file contributions is not
+maintained. The human maintainer remains responsible for release decisions
 and scientific claims; AI assistance does not establish correctness or imply
 that every contribution has received independent human review.
 
@@ -79,10 +78,10 @@ Pin a release tag or reviewed commit SHA and keep your `uv.lock`:
 
 ```sh
 # Headless CLI & Python API (no Qt required)
-uv add 'agentflow-cytometry @ git+https://github.com/Deliverome-Project/agentflow.git@<tag-or-commit>'
+uv add 'agentflow-cytometry @ git+https://github.com/Deliverome-Project/agentflow.git@v1.0.0'
 
 # With the optional desktop gate editor (PySide6)
-uv add 'agentflow-cytometry[gui] @ git+https://github.com/Deliverome-Project/agentflow.git@<tag-or-commit>'
+uv add 'agentflow-cytometry[gui] @ git+https://github.com/Deliverome-Project/agentflow.git@v1.0.0'
 ```
 
 ### Run from a source checkout
@@ -189,6 +188,33 @@ review. **Review all** marks all populations in the current scope reviewed
 (undoable), and saving with unreviewed gates offers a review confirmation prompt.
 See [saved analyses and review state](docs/saved-analysis.md) for details.
 
+### Editing gate shapes and names
+
+Plots default to density-colored dots: blue is sparse and red is dense.
+Threshold and linked **− / +** split gates open against a second detector (usually
+SSC-A); open the **Display** drawer and choose **Histogram** for a one-dimensional
+view, or click the Y-axis label to change the second detector without locking gate
+edits. Counts always use every event. Axes and selectors show FCS stain names
+alongside the original detector IDs, with configurable per-instrument channel
+aliases (a CytoFLEX table is built in) as a fallback. See [channel names and MA900 metadata](docs/channel-labels.md)
+and [96-well performance measurements](docs/performance.md).
+
+In **Edit gate** mode, drag inside a rectangle or completed polygon to move the
+whole gate; drag its handles to reshape it. For polygons, **Ctrl+click** inserts a
+vertex on the nearest edge and right-clicking a vertex removes it. Use **+ Draw ▾**
+(or press **N**) to draw a new polygon, rectangle, threshold, or linked **− / +**
+split directly on the current parent plot without leaving the main canvas, or
+choose **Analysis → Import gates from recipe…** (CLI: `agentflow import-template`)
+to reuse gates from a prior experiment. Pan/Zoom mode and alternate-axis previews
+do not edit gates; switch back to Edit gate and the gating axes first.
+
+Select a population and press **F2** (or right-click it in the population tree /
+choose **Analysis → Rename population…**) to rename it. Names are shared across
+samples: choose **All samples** before renaming. Children, Boolean references and
+sample-specific adjustments follow the new name; membership and review status are
+preserved. Undo/Redo includes renames. **Save** writes the new name to the recipe;
+previously exported results are unchanged until rerun.
+
 ### Compensation
 
 Choose an embedded FCS matrix, import a labelled CSV/TSV/JSON spillover matrix
@@ -205,8 +231,9 @@ uv run agentflow compensation import matrix.csv --out compensation.json
 uv run agentflow compensation estimate controls.json --out estimated.json
 ```
 
-The estimator uses differences in positive/negative medians; it is not a spectral
-unmixing workflow. Inspect control quality and before/after plots before applying
+The estimator uses differences in positive/negative medians (or FSC/SSC
+size-matched linear slope for dim controls); it is not a spectral unmixing
+workflow. Inspect control quality and before/after plots before applying
 a matrix. An identity matrix applies no correction and does not establish that
 compensation is adequate. Changing compensation invalidates gate review flags.
 See [control configuration and matrix conventions](docs/compensation.md) and
@@ -255,7 +282,8 @@ review annotations. See the [recipe reference](docs/recipes.md) and
 ## Development
 
 Bug reports and reproducible examples are welcome. Use synthetic or appropriately
-shareable data, and include your version, command and error output. Current plans
+shareable data, and include your version (`agentflow --version`), command and
+error output. See [CHANGELOG.md](CHANGELOG.md) for release history; current plans
 are in the [roadmap](docs/roadmap.md) and
 [workspace design](docs/design/workspace-workflows.md); proposed features there
 are not necessarily implemented.
@@ -283,30 +311,3 @@ provenance resolution and packaging invariants.
 
 Dependency quarantine, credential scanning, release-content guards, and desktop
 CI are documented in [Security checks](docs/security-checks.md).
-
-### Editing gate shapes and names
-
-Plots default to density-colored dots: blue is sparse and red is dense.
-Threshold and linked **− / +** split gates open against a second detector (usually
-SSC-A); open the **Display** drawer and choose **Histogram** for a one-dimensional
-view, or click the Y-axis label to change the second detector without locking gate
-edits. Counts always use every event. Axes and selectors show FCS stain names
-alongside the original detector IDs, with configurable per-instrument channel
-aliases (a CytoFLEX table is built in) as a fallback. See [channel names and MA900 metadata](docs/channel-labels.md)
-and [96-well performance measurements](docs/performance.md).
-
-In **Edit gate** mode, drag inside a rectangle or completed polygon to move the
-whole gate; drag its handles to reshape it. For polygons, **Ctrl+click** inserts a
-vertex on the nearest edge and right-clicking a vertex removes it. Use **+ Draw ▾**
-(or press **N**) to draw a new polygon, rectangle, threshold, or linked **− / +**
-split directly on the current parent plot without leaving the main canvas, or
-choose **Analysis → Import gates from recipe…** (CLI: `agentflow import-template`)
-to reuse gates from a prior experiment. Pan/Zoom mode and alternate-axis previews
-do not edit gates; switch back to Edit gate and the gating axes first.
-
-Select a population and press **F2** (or right-click it in the population tree /
-choose **Analysis → Rename population…**) to rename it. Names are shared across
-samples: choose **All samples** before renaming. Children, Boolean references and
-sample-specific adjustments follow the new name; membership and review status are
-preserved. Undo/Redo includes renames. **Save** writes the new name to the recipe;
-previously exported results are unchanged until rerun.

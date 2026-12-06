@@ -26,10 +26,11 @@ Gitleaks download is verified against a committed SHA-256 checksum.
 
 ## Automated checks
 
-- Every push and PR: dependency age, lint, scientific tests, wheel installation,
-  release contents, credential scanning and known-vulnerability auditing.
-- Weekly and manually: repeat age, vulnerability and secret checks on the default
-  branch, including newly published vulnerability advisories.
+- Every PR and push to `main`: dependency age, file-size guards, lint, scientific
+  tests, wheel installation + CLI smoke checks, release contents, credential
+  scanning, GitHub Actions security checks (zizmor), and known-vulnerability auditing.
+- Weekly and manually: repeat age, vulnerability, secret, and Actions security checks
+  on the default branch, including newly published vulnerability advisories.
 - Python 3.14 advisory checks cover runtime, GUI, development, build and
   audit dependencies applicable to each interpreter. No dependencies are installed
   by the advisory scanner itself. A scanner failure blocks the job.
