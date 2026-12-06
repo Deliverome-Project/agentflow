@@ -12,6 +12,18 @@ import numpy as np
 
 from ._vendor import flowkit as fk
 from .acquisition import acquisition_settings, check_acquisition, upper_limits
+from .compensation_estimators import estimate_separate_control_row, load_matrix_from_recipe
+
+__all__ = [
+    "control_diagnostics",
+    "estimate_controls",
+    "load_matrix",
+    "load_matrix_from_recipe",
+    "matrix_diagnostic",
+    "resolve_compensation",
+    "save_matrix",
+    "validate_compensation",
+]
 
 
 def validate_compensation(spec):
@@ -133,9 +145,16 @@ def estimate_controls(config_path):
     minimum = config.get("min_events", 50)
     if not isinstance(minimum, int) or minimum < 2:
         raise ValueError("min_events must be an integer of at least 2")
+    estimator = config.get("estimator", "median")
+    if estimator not in ("median", "slope"):
+        raise ValueError("Compensation estimator must be 'median' or 'slope'")
+    positive_percentile = float(config.get("positive_percentile", 99.5))
+    clamp_nonnegative = bool(config.get("clamp_nonnegative", False))
+    shared_unstained = config.get("unstained_fcs")
     matrix = np.eye(len(detectors))
     evidence = []
     acquisition = None
+    neg_cache = {}
     for control in controls:
         source = control["detector"]
         fcs = path.parent / control["fcs_path"]
@@ -152,6 +171,37 @@ def estimate_controls(config_path):
             acquisition = settings
         else:
             check_acquisition(acquisition, settings)
+        neg_rel = control.get("negative_fcs") or shared_unstained
+        j = detectors.index(source)
+        if neg_rel is not None:
+            neg_path = (path.parent / neg_rel).resolve()
+            if neg_path not in neg_cache:
+                neg_cache[neg_path] = (digest(neg_path), fk.Sample(str(neg_path)))
+            neg_sha, neg_sample = neg_cache[neg_path]
+            row, row_evidence = estimate_separate_control_row(
+                control=control,
+                sample=sample,
+                neg_sample=neg_sample,
+                detectors=detectors,
+                cleanup=cleanup,
+                cleanup_gate=config.get("cleanup_gate"),
+                minimum=minimum,
+                estimator=estimator,
+                positive_percentile=positive_percentile,
+                clamp_nonnegative=clamp_nonnegative,
+                neg_label=neg_rel,
+                neg_sha256=neg_sha,
+            )
+            if digest(neg_path) != neg_sha:
+                raise ValueError("Unstained control file changed during estimation")
+            if digest(fcs) != fingerprint:
+                raise ValueError("Control file changed during estimation")
+            matrix[j] = row
+            row_evidence["sha256"] = fingerprint
+            evidence.append(row_evidence)
+            continue
+        if estimator == "slope":
+            raise ValueError("Size-matched slope estimator requires unstained_fcs or per-control negative_fcs")
         indices = [sample.pnn_labels.index(d) for d in detectors]
         data = sample.get_events(source="raw")[:, indices]
         if not np.isfinite(data).all():
@@ -165,7 +215,6 @@ def estimate_controls(config_path):
         low, high = control["negative_max"], control["positive_min"]
         if not np.isfinite([low, high]).all() or low >= high:
             raise ValueError("Control thresholds must be finite and negative_max < positive_min")
-        j = detectors.index(source)
         neg, pos = data[:, j] <= low, data[:, j] >= high
         if min(int(neg.sum()), int(pos.sum())) < minimum:
             raise ValueError(f"{source}: too few positive or negative control events")
@@ -198,13 +247,20 @@ def estimate_controls(config_path):
         raise ValueError("Control configuration changed during estimation")
     if cleanup_fingerprint is not None and digest(cleanup_path) != cleanup_fingerprint:
         raise ValueError("Cleanup recipe changed during estimation")
+    method_label = (
+        "size-matched quantile-binned slope (separate unstained)"
+        if estimator == "slope"
+        else ("positive-minus-unstained medians" if any("negative_fcs_path" in e for e in evidence) else "positive-minus-negative medians")
+    )
     spec = {
         "mode": "matrix",
         "detectors": detectors,
         "values": matrix.tolist(),
         "acquisition": acquisition,
         "estimation": {
-            "method": "positive-minus-negative medians",
+            "method": method_label,
+            "estimator": estimator,
+            "unstained_fcs": shared_unstained,
             "controls": evidence,
             "config_sha256": config_fingerprint,
             "cleanup_recipe_sha256": cleanup_fingerprint,

@@ -37,6 +37,11 @@ def _build_experiment_bar(win, records, recipe):
     analysis_menu.addAction("Import gates from recipe…", win.import_template_dialog)
     analysis_menu.addAction("Save and keep editing", lambda: win.save_changes(close=False))
     analysis_menu.addAction("Save and run all samples…", win.run_analysis)
+    analysis_menu.addAction("Export active plot (PNG/SVG)…", lambda: win.export_plot_dialog(win.figure, "gate-plot.png"))
+    analysis_menu.addAction(
+        "Export overview plot (PNG/SVG)…",
+        lambda: win.export_plot_dialog(win.gallery_figure, "overview-plot.png"),
+    )
     analysis_menu.addSeparator()
     analysis_menu.addAction("Rename selected population…", win.rename_population)
     analysis_menu.addAction("Delete selected population…", win.delete_population)
@@ -142,6 +147,11 @@ def _build_plot_controls_and_drawer(win, recipe):
     win.display_toggle.setToolTip("Plot style, point size, opacity, display scales, and transforms")
     win.display_toggle.toggled.connect(display_panel.setVisible)
     win.card_tools_layout.insertWidget(win.card_tools_layout.count() - 2, win.display_toggle)
+    win.export_plot_button = button(
+        "Export…", lambda: win.export_plot_dialog(win.figure, f"{win.active_name}-plot.png")
+    )
+    win.export_plot_button.setToolTip("Save the active plot as PNG, SVG, or PDF (300 DPI)")
+    win.card_tools_layout.insertWidget(win.card_tools_layout.count() - 2, win.export_plot_button)
     win.polygon_button = button("Polygon…", lambda: win.new_population("polygon"))
     win.polygon_button.setToolTip("Create a new polygon subpopulation")
     win.drawing_tools_layout.insertWidget(win.drawing_tools_layout.count() - 1, win.polygon_button)
@@ -237,10 +247,17 @@ def _build_gallery_panel(win, recipe):
     gallery_top.setSpacing(6)
     gallery_top.addWidget(label("OVERVIEW", "eyebrow"))
     win.gallery_mode = W.QComboBox()
-    win.gallery_mode.addItems(["All populations", "Compare samples", "Plate map", "Ancestry", "Sample MFI"])
+    win.gallery_mode.addItems(
+        ["All populations", "Compare samples", "Plate map", "Ancestry", "Sample MFI", "Offset histograms"]
+    )
     win.gallery_mode.currentIndexChanged.connect(win.request_gallery)
     win.gallery_mode.setCurrentIndex(0)
     gallery_top.addWidget(win.gallery_mode, 1)
+    win.export_overview_button = button(
+        "Export…", lambda: win.export_plot_dialog(win.gallery_figure, "overview-plot.png")
+    )
+    win.export_overview_button.setToolTip("Save the overview figure as PNG, SVG, or PDF (300 DPI)")
+    gallery_top.addWidget(win.export_overview_button)
     gallery_layout.addLayout(gallery_top)
     win.summary_settings = W.QCheckBox("Summary settings")
     win.summary_settings.toggled.connect(win.request_gallery)

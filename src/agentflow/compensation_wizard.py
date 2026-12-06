@@ -43,8 +43,8 @@ class CompensationWizard(W.QDialog):
         layout.addWidget(label("Calculate compensation", "title"))
         layout.addWidget(
             label(
-                "Assign one single-stain file per detector. Review negative and positive populations in raw signal units.\n"
-                "Each file must contain both negative and positive events; separate unstained files are not supported."
+                "Assign one single-stain file per detector. Review populations in raw signal units.\n"
+                "Provide negative/positive thresholds per file, or choose a separate unstained control FCS below."
             )
         )
         layout.addWidget(label("1 · Assign single-stain controls", "eyebrow"))
@@ -53,7 +53,11 @@ class CompensationWizard(W.QDialog):
         actions.addWidget(button("Add detector", self.add_row))
         actions.addWidget(button("Remove selected detector", self.remove_row))
         actions.addWidget(button("Choose FCS for selected row…", self.choose_file))
+        actions.addWidget(button("Unstained FCS…", self.choose_unstained))
+        actions.addWidget(button("Clear unstained", self.clear_unstained))
         layout.addLayout(actions)
+        self.unstained_label = label("Unstained control: none (using per-file Negative ≤ thresholds)", "muted")
+        layout.addWidget(self.unstained_label)
         self.table = W.QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(
             ["Source detector (PnN)", "Single-stain FCS", "Negative ≤", "Positive ≥"]
@@ -81,6 +85,14 @@ class CompensationWizard(W.QDialog):
         self.minimum.setValue(50)
         self.minimum.valueChanged.connect(self.changed)
         options.addWidget(self.minimum)
+        options.addWidget(label("Estimator"))
+        self.estimator = W.QComboBox()
+        self.estimator.addItems(["median", "slope"])
+        self.estimator.setToolTip(
+            "median: positive minus negative/unstained medians; slope: FSC/SSC size-matched quantile slope (requires unstained FCS)"
+        )
+        self.estimator.currentIndexChanged.connect(self.changed)
+        options.addWidget(self.estimator)
         options.addWidget(label("Click histogram to place"))
         self.threshold = W.QComboBox()
         self.threshold.addItems(["Negative maximum", "Positive minimum"])
@@ -180,9 +192,12 @@ class CompensationWizard(W.QDialog):
                 self.add_row(control["detector"])
                 row = self.table.rowCount() - 1
                 for col, key in enumerate(["fcs_path", "negative_max", "positive_min"], 1):
-                    self.table.item(row, col).setText(str(control[key]))
-                    self.table.item(row, col).setToolTip(str(control[key]))
+                    val = "" if control.get(key) is None else str(control[key])
+                    self.table.item(row, col).setText(val)
+                    self.table.item(row, col).setToolTip(val)
             self.minimum.setValue(config.get("min_events", 50))
+            self.estimator.setCurrentText(config.get("estimator", "median"))
+            self._refresh_unstained()
             self.refresh_cleanup()
             self.table.selectRow(0)
         finally:
@@ -210,10 +225,32 @@ class CompensationWizard(W.QDialog):
         finally:
             self.cleanup_gate.blockSignals(False)
 
+    def _refresh_unstained(self):
+        path = self.extra.get("unstained_fcs")
+        self.unstained_label.setText(
+            f"Unstained control: {Path(path).name} (shared negative well)"
+            if path
+            else "Unstained control: none (using per-file Negative ≤ thresholds)"
+        )
+
+    def choose_unstained(self):
+        path, _ = W.QFileDialog.getOpenFileName(self, "Unstained control FCS", "", "FCS (*.fcs *.FCS)")
+        if path:
+            self.extra["unstained_fcs"] = str(Path(path).resolve())
+            self._refresh_unstained()
+            self.changed()
+
+    def clear_unstained(self):
+        self.extra.pop("unstained_fcs", None)
+        self._refresh_unstained()
+        self.changed()
+
     def choose_cleanup(self):
         from .engine import load_recipe
 
-        path, _ = W.QFileDialog.getOpenFileName(self, "Uncompensated cleanup recipe", "", "Recipe (*.json)")
+        path, _ = W.QFileDialog.getOpenFileName(
+            self, "Uncompensated cleanup recipe", "", "Recipes (*.yaml *.yml *.json)"
+        )
         if not path:
             return
         try:
@@ -253,33 +290,35 @@ class CompensationWizard(W.QDialog):
         controls = []
         if not self.table.rowCount():
             raise ValueError("Add at least one detector and its single-stain control.")
+        has_unstained = bool(self.extra.get("unstained_fcs"))
         for row in range(self.table.rowCount()):
             values = [self.table.item(row, col).text().strip() for col in range(4)]
             if not values[0] or not values[1] or not Path(values[1]).is_absolute():
                 raise ValueError("Each row requires a detector and an absolute FCS path; use Choose FCS.")
-            if not values[2] or not values[3]:
-                raise ValueError(
-                    f"{values[0]}: select both negative and positive thresholds on the histogram."
-                )
-            if not np.isfinite([float(values[2]), float(values[3])]).all() or float(values[2]) >= float(
-                values[3]
-            ):
-                raise ValueError(
-                    f"{values[0]}: negative maximum must be below positive minimum and both must be finite."
-                )
-            controls.append(
-                {
-                    "detector": values[0],
-                    "fcs_path": values[1],
-                    "negative_max": float(values[2]),
-                    "positive_min": float(values[3]),
-                }
-            )
+            entry = {"detector": values[0], "fcs_path": values[1]}
+            if has_unstained:
+                if values[3]:
+                    entry["positive_min"] = float(values[3])
+            else:
+                if not values[2] or not values[3]:
+                    raise ValueError(
+                        f"{values[0]}: select both negative and positive thresholds on the histogram."
+                    )
+                if not np.isfinite([float(values[2]), float(values[3])]).all() or float(values[2]) >= float(
+                    values[3]
+                ):
+                    raise ValueError(
+                        f"{values[0]}: negative maximum must be below positive minimum and both must be finite."
+                    )
+                entry["negative_max"] = float(values[2])
+                entry["positive_min"] = float(values[3])
+            controls.append(entry)
         return dict(
             self.extra,
             detectors=[c["detector"] for c in controls],
             controls=controls,
             min_events=self.minimum.value(),
+            estimator=self.estimator.currentText(),
         )
 
     def preview(self):

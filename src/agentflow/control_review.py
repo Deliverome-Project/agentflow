@@ -13,6 +13,10 @@ def resolve_config(config, base):
     config = copy.deepcopy(config)
     for control in config["controls"]:
         control["fcs_path"] = str((Path(base) / control["fcs_path"]).resolve())
+        if control.get("negative_fcs"):
+            control["negative_fcs"] = str((Path(base) / control["negative_fcs"]).resolve())
+    if config.get("unstained_fcs"):
+        config["unstained_fcs"] = str((Path(base) / config["unstained_fcs"]).resolve())
     if config.get("cleanup_recipe"):
         config["cleanup_recipe"] = str((Path(base) / config["cleanup_recipe"]).resolve())
     return config

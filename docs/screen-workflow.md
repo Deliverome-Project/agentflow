@@ -429,7 +429,31 @@ for the full-resolution image. Applying the draft matrix is still a separate act
   files in the same experiment folder for 1-click switching across cell-line recipes.
 - **Custom panels in `agentflow init`:** pass repeatable `--marker NAME=DETECTOR`
   flags (for example `--marker live=FL1-A --marker ALFA=FL11-A --marker SPY=FL5-A`)
-  instead of relying on the default GFP/mScarlet/Cy5 placeholders.
+  instead of relying on the default GFP/mScarlet/Cy5 placeholders. Pass
+  `--unstained <control.fcs>` (and optional `--anchor-percentile 99.5`) to seed draft
+  fluorescence thresholds from an unstained/WT control well.
+- **Plate- and well-aware sample sheets:** run
+  `agentflow sheet <fcs_dir> --out samples.csv [--plate-map map.csv]` to infer `plate`
+  and `well` (`A01`–`P24`) from filenames/subfolders, merge a plate-map CSV/TSV, and sort
+  deterministically by plate and well. Launcher **Import FCS files…** also populates
+  `plate` and `well` automatically when detected.
+- **Control-anchored thresholds & fast navigation:** use **Anchor to control…** in the
+  Quick Draw bar or threshold bounds bar to place a cutoff or linked `− / +` split at a
+  chosen percentile (e.g. `99.5%`) of any control sample. Press **Ctrl+K** (or click
+  **Find**) to fuzzy-search across `sample_id`, `well`, `plate`, `condition`, and `group`.
+- **Geometric mean (`gMFI`), offset histograms & 1-click plot export:** `summary.csv`
+  includes `gmean_signal:<detector>` alongside `mean_signal` and `median_signal`; desktop
+  **Sample MFI**, **Plate map**, and `agentflow sample-summary --statistic gmean` all
+  support `gMFI`. Choose **Overview → Offset histograms** for mode-normalized (`% of peak`)
+  stacked comparison traces with pinned control overlays, and use **Export…** to save
+  300-DPI PNG, SVG, or PDF figures directly.
+- **Separate unstained compensation & size-matched slope:** `estimate_controls` and the
+  Compensation wizard accept a separate `unstained_fcs` (or per-control `negative_fcs`)
+  plus optional `estimator: "slope"` (FSC/SSC size-matched quantile-binned slope for dim
+  cell controls) alongside `"median"`. **Comp → Import matrix from recipe…** reuses a
+  validated matrix from a prior recipe.
+- **Fast iterative batch runs:** pass `--no-plots` and/or `--no-events` to
+  `agentflow run` when regenerating `summary.csv` and `quality.csv` across large screens.
 - **Open analysis folder…** in the launcher auto-detects `gates.{yaml,yml,json}` as
   well as `recipe.{yaml,yml,json}` and remembers recently opened analyses.
 

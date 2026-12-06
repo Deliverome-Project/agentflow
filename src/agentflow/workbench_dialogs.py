@@ -317,3 +317,23 @@ class WorkbenchDialogsMixin:
 
         self.perform(apply_anchor)
         self.message.setText(note)
+
+    def export_plot_dialog(self, figure=None, default_name="agentflow-plot.png", path=None):
+        """Save the active or overview Matplotlib figure as PNG, SVG, or PDF."""
+        target_fig = figure if figure is not None else self.figure
+        if path is None:
+            path, _ = W.QFileDialog.getSaveFileName(
+                self,
+                "Export plot figure",
+                str(self.state.path.parent / default_name),
+                "PNG image (*.png);;SVG vector (*.svg);;PDF document (*.pdf)",
+            )
+        if not path:
+            return False
+        try:
+            target_fig.savefig(path, dpi=300, bbox_inches="tight", facecolor="white")
+            self.message.setText(f"Saved plot: {path}")
+            return True
+        except (OSError, ValueError, TypeError) as error:
+            self.message.setText(f"Plot export failed: {error}")
+            return False

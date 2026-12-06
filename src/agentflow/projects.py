@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from .engine import load_recipe, prepare, save_recipe
+from .sheet_builder import parse_plate_well
 from .templates import import_gate_template
 from .workflow import scaffold
 
@@ -31,9 +32,19 @@ def create_project(files, output, compensation, example=False, template_recipe=N
             save_recipe(staging / "project/recipe.json", recipe)
         for path in files:
             prepare(path, recipe)
-        pd.DataFrame([{"sample_id": p.stem, "fcs_path": str(p), "group": "Samples"} for p in files]).to_csv(
-            staging / "project/samples.csv", index=False
-        )
+        rows = []
+        any_plate, any_well = False, False
+        for p in files:
+            plate, well = parse_plate_well(p)
+            any_plate = any_plate or bool(plate)
+            any_well = any_well or bool(well)
+            rows.append({"sample_id": p.stem, "fcs_path": str(p), "group": "Samples", "plate": plate, "well": well})
+        df = pd.DataFrame(rows)
+        if not any_plate:
+            df = df.drop(columns=["plate"])
+        if not any_well:
+            df = df.drop(columns=["well"])
+        df.to_csv(staging / "project/samples.csv", index=False)
         (staging / "project").rename(output)
     finally:
         shutil.rmtree(staging)
