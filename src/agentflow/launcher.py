@@ -153,11 +153,31 @@ class Launcher(W.QDialog):
             ["Choose compensation…", "Use each file's embedded matrix", "Explicitly uncompensated"]
         )
         example = W.QCheckBox("DUMMY / EXAMPLE data")
+        template_state = {"path": None}
+        template_row = W.QHBoxLayout()
+        template_label = label("Default scatter / singlets", "muted")
+        template_row.addWidget(template_label, 1)
+
+        def pick_template():
+            chosen, _ = W.QFileDialog.getOpenFileName(
+                dialog, "Choose starting gate recipe", parent, "Recipes (*.yaml *.yml *.json)"
+            )
+            if chosen:
+                template_state["path"] = chosen
+                template_label.setText(Path(chosen).name)
+
+        def clear_template():
+            template_state["path"] = None
+            template_label.setText("Default scatter / singlets")
+
+        template_row.addWidget(button("Choose recipe…", pick_template))
+        template_row.addWidget(button("Clear", clear_template))
         form.addRow("New folder name", name)
         form.addRow("Compensation", compensation)
+        form.addRow("Starting gates", template_row)
         form.addRow(example)
         info = label(
-            "Draft scatter/singlet gates will be created. Assign fluorescence detectors after opening.",
+            "Draft gates will be created unreviewed. Assign or review gates after opening.",
             "muted",
         )
         info.setWordWrap(True)
@@ -178,6 +198,7 @@ class Launcher(W.QDialog):
                     Path(parent) / name.text(),
                     "fcs" if compensation.currentIndex() == 1 else "none",
                     example.isChecked(),
+                    template_recipe=template_state["path"],
                 )
                 dialog.accept()
                 self.select(result / "recipe.json", result / "samples.csv")

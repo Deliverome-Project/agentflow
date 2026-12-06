@@ -26,3 +26,24 @@ def test_import_fcs_is_atomic_and_preserves_inputs(demo, tmp_path):
         create_project([*paths, tmp_path / "missing.fcs"], bad, "none")
     assert not bad.exists()
     assert not list(tmp_path.glob(".agentflow-import-*"))
+
+
+def test_import_fcs_with_template_recipe_copies_gates_as_draft(demo, tmp_path):
+    from agentflow.engine import load_recipe, save_recipe
+
+    template = load_recipe(demo / "workflow/recipe.json")
+    for gate in template["gates"]:
+        gate["reviewed"] = True
+    template_path = tmp_path / "prior_gates.yaml"
+    save_recipe(template_path, template)
+
+    out = create_project(
+        [demo / "sample-1.fcs", demo / "sample-2.fcs"],
+        tmp_path / "from-template",
+        "none",
+        template_recipe=template_path,
+    )
+    loaded = load_recipe(out / "recipe.json")
+    assert [g["name"] for g in loaded["gates"]] == [g["name"] for g in template["gates"]]
+    assert all(not g["reviewed"] for g in loaded["gates"])
+    assert loaded["compensation"]["mode"] == "none"

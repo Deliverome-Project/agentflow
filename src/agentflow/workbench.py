@@ -64,6 +64,8 @@ class ScreenWindow(QuickDraw, WorkspaceTools, GateWindow):
         top.addWidget(vdivider())
         analysis_menu = W.QMenu(self)
         analysis_menu.addAction("Open analysis…", self.open_analysis)
+        self.sibling_menu = analysis_menu.addMenu("Switch recipe in folder")
+        self.sibling_menu.aboutToShow.connect(self._populate_sibling_recipes)
         analysis_menu.addAction("Import gates from recipe…", self.import_template_dialog)
         analysis_menu.addAction("Save and keep editing", lambda: self.save_changes(close=False))
         analysis_menu.addAction("Save and run all samples…", self.run_analysis)
@@ -331,14 +333,24 @@ class ScreenWindow(QuickDraw, WorkspaceTools, GateWindow):
         gallery_layout.addWidget(self.gallery_canvas, 1)
         self.gallery_axes = {}
         self.gallery_canvas.mpl_connect("button_press_event", self.select_gallery)
+        self.body_layout.removeWidget(self.sidebar_widget)
         self.body_layout.removeWidget(self.main_scroll)
+        self.sidebar_widget.setMinimumWidth(190)
+        self.sidebar_widget.setMaximumWidth(340)
         self.plot_splitter = W.QSplitter(QtCore.Qt.Horizontal)
         self.plot_splitter.setChildrenCollapsible(False)
         self.plot_splitter.addWidget(self.main_scroll)
         self.plot_splitter.addWidget(gallery_panel)
         self.plot_splitter.setStretchFactor(0, 3)
         self.plot_splitter.setStretchFactor(1, 2)
-        self.body_layout.addWidget(self.plot_splitter, 1)
+        self.body_splitter = W.QSplitter(QtCore.Qt.Horizontal)
+        self.body_splitter.setChildrenCollapsible(False)
+        self.body_splitter.addWidget(self.sidebar_widget)
+        self.body_splitter.addWidget(self.plot_splitter)
+        self.body_splitter.setStretchFactor(0, 0)
+        self.body_splitter.setStretchFactor(1, 1)
+        self.body_splitter.setSizes([220, 1180])
+        self.body_layout.addWidget(self.body_splitter, 1)
         self.canvas.mpl_connect("scroll_event", self.scroll_zoom)
         self.canvas.mpl_connect("pick_event", self.pick_population)
         self.picked = {}
@@ -470,6 +482,55 @@ class ScreenWindow(QuickDraw, WorkspaceTools, GateWindow):
             window = ScreenWindow(records, load_recipe(path), None, path)
             self.open_windows = getattr(self, "open_windows", []) + [window]
             window.show()
+
+    def _sibling_recipes(self):
+        folder = self.state.path.parent
+        if not folder.is_dir():
+            return []
+        current = self.state.path.resolve()
+        found = []
+        for path in sorted(folder.iterdir()):
+            if not path.is_file() or path.resolve() == current:
+                continue
+            name = path.name.lower()
+            if path.suffix.lower() not in {".yaml", ".yml", ".json"}:
+                continue
+            if name.endswith((".reproducibility.yaml", ".recovery.json")):
+                continue
+            if not any(tok in name for tok in ("gate", "recipe")):
+                continue
+            found.append(path)
+        return found
+
+    def _populate_sibling_recipes(self):
+        self.sibling_menu.clear()
+        siblings = self._sibling_recipes()
+        if not siblings:
+            empty = self.sibling_menu.addAction("No other recipes in this folder")
+            empty.setEnabled(False)
+            return
+        for path in siblings:
+            self.sibling_menu.addAction(path.name, lambda p=path: self.switch_sibling_recipe(p))
+
+    def switch_sibling_recipe(self, recipe_path):
+        from .engine import load_recipe
+        from .samples import read_samples
+
+        recipe_path = Path(recipe_path)
+        folder = recipe_path.parent
+        stem = recipe_path.stem
+        suffix = stem.removeprefix("gates").removeprefix("recipe").lstrip("_-")
+        candidates = [folder / f"samples_{suffix}.csv"] if suffix else []
+        candidates.append(folder / "samples.csv")
+        sheet = next((c for c in candidates if c.is_file()), None)
+        try:
+            records = read_samples(sheet) if sheet else copy.deepcopy(self.records)
+            loaded = load_recipe(recipe_path)
+            window = ScreenWindow(records, loaded, None, recipe_path)
+            self.open_windows = getattr(self, "open_windows", []) + [window]
+            window.show()
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self.message.setText(f"Cannot open {recipe_path.name}: {error}")
 
     def import_template_dialog(self, source_path=None):
         from .workspace_dialogs import ImportTemplateDialog

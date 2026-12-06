@@ -332,7 +332,8 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         metrics.addWidget(self.percent, 1)
         self.percent.setWordWrap(True)
         stats.addLayout(metrics, 1)
-        self.unreviewed_pill = label("", "review_warn")
+        self.unreviewed_pill = button("", self._jump_unreviewed, style="review_warn")
+        self.unreviewed_pill.setToolTip("Jump to the next unreviewed population")
         self.unreviewed_pill.hide()
         stats.addWidget(self.unreviewed_pill)
         self.review_button = button("Mark reviewed →", self.review_next)
@@ -363,7 +364,7 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         )
         self.save_keep_button.setToolTip("Save without closing (Ctrl+S / ⌘S)")
         footer.addWidget(self.save_keep_button)
-        self.save_button = button("Save & close", self.save, True)
+        self.save_button = button("Save & close", self.save_interactive, True)
         footer.addWidget(self.save_button)
         layout.addLayout(footer)
         for key, callback in [
@@ -969,6 +970,38 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
             )
         layout.addWidget(button("Done", dialog.accept))
         dialog.exec()
+
+    def _jump_unreviewed(self):
+        if hasattr(self, "next_draft"):
+            self.next_draft()
+            return
+        for i, name in enumerate(self.names):
+            gate = self.state.gate(name)
+            if gate is None or not gate.get("reviewed"):
+                self.gates.setCurrentRow(i)
+                return
+
+    def save_interactive(self):
+        """Prompt before closing if any gates remain unreviewed (Draft)."""
+        unreviewed = [g["name"] for g in self.state.active_recipe["gates"] if not g.get("reviewed")]
+        if unreviewed and not self.state.recipe.get("draft_gates"):
+            box = W.QMessageBox(self)
+            box.setWindowTitle("Unreviewed populations")
+            box.setText(f"{len(unreviewed)} population(s) are still marked Draft (unreviewed).")
+            box.setInformativeText(
+                "Unreviewed: " + ", ".join(unreviewed) + "\n\nMark them reviewed now, or save as Draft?"
+            )
+            review_save = box.addButton("Mark all reviewed && save", W.QMessageBox.ButtonRole.AcceptRole)
+            save_draft = box.addButton("Save as draft", W.QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(W.QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(review_save)
+            box.exec()
+            clicked = box.clickedButton()
+            if clicked is review_save:
+                self.review_all()
+            elif clicked is not save_draft:
+                return
+        self.save()
 
     def save(self):
         # Commit a typed threshold even if focus has not left the input field.

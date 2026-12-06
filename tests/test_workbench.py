@@ -1367,3 +1367,50 @@ def test_import_template_dialog_previews_and_applies_undoably(window, tmp_path):
     assert all(not g["reviewed"] for g in window.state.recipe["gates"])
     window.travel(False)
     assert [g["name"] for g in window.state.recipe["gates"]] == before_names
+
+
+def test_resizable_sidebar_unreviewed_save_prompt_and_sibling_switcher(window, tmp_path, monkeypatch):
+    from agentflow.recipes import save_recipe
+
+    assert window.body_splitter.count() == 2
+    assert window.plot_splitter.count() == 2
+
+    # Clicking the amber unreviewed pill jumps to an unreviewed gate.
+    window.state.review("live")
+    window.show_gate("live")
+    window.unreviewed_pill.click()
+    assert not window.state.gate(window.active_name).get("reviewed")
+
+    # Save & close interactive prompt: Cancel aborts, Mark all reviewed & save approves all and saves.
+    seen = []
+
+    def fake_exec(box):
+        seen.append(box.text())
+        if len(seen) == 1:
+            box.setClickedButton = None
+            for btn in box.buttons():
+                if btn.text() == "Cancel":
+                    box._clicked = btn
+        else:
+            for btn in box.buttons():
+                if "Mark all reviewed" in btn.text():
+                    box._clicked = btn
+        return 0
+
+    monkeypatch.setattr(W.QMessageBox, "exec", fake_exec)
+    monkeypatch.setattr(W.QMessageBox, "clickedButton", lambda self: getattr(self, "_clicked", None))
+    window.save_interactive()
+    assert not window.state.saved
+    window.save_interactive()
+    assert window.state.saved
+    assert all(g.get("reviewed") for g in window.state.recipe["gates"])
+
+    # Sibling recipe switcher finds gates_*.yaml in the same folder and opens it cleanly.
+    sibling = window.state.path.parent / "gates_k562.yaml"
+    save_recipe(sibling, window.state.recipe)
+    window._populate_sibling_recipes()
+    assert [a.text() for a in window.sibling_menu.actions()] == ["gates_k562.yaml"]
+    window.switch_sibling_recipe(sibling)
+    assert window.open_windows and window.open_windows[-1].state.path == sibling
+    window.open_windows[-1].discarding = True
+    window.open_windows[-1].close()

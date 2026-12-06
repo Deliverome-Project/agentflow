@@ -36,6 +36,13 @@ def parser():
     init.add_argument("--matrix", help="Explicit matrix JSON/CSV/TSV overrides embedded compensation")
     for role in ("live", "gfp", "mscarlet", "cy5"):
         init.add_argument("--" + role, help="Acquired detector to assign explicitly")
+    init.add_argument(
+        "--marker",
+        action="append",
+        default=[],
+        metavar="NAME=DETECTOR",
+        help="Custom marker-to-detector assignment (repeatable, e.g. --marker ALFA=FL11-A --marker SPY=FL5-A)",
+    )
     sheet = commands.add_parser(
         "sample-sheet", help="Draft a sample sheet from FCS files and optional agent annotations"
     )
@@ -185,6 +192,14 @@ def main(argv=None):
             rows = draft_sample_sheet(args.folder, args.out, args.annotations)
             print(json.dumps({"status": "draft", "samples": len(rows), "output": args.out}))
         elif args.command == "init":
+            markers = {}
+            for spec in args.marker:
+                if "=" not in spec:
+                    raise ValueError(f"Expected NAME=DETECTOR for --marker, got: {spec}")
+                m_name, m_det = (part.strip() for part in spec.split("=", 1))
+                if not m_name or not m_det:
+                    raise ValueError(f"Expected NAME=DETECTOR for --marker, got: {spec}")
+                markers[m_name] = m_det
             scaffold(
                 args.sample,
                 args.out,
@@ -192,6 +207,7 @@ def main(argv=None):
                 args.example,
                 args.compensation,
                 args.matrix,
+                markers=markers or None,
             )
             print(
                 json.dumps({"status": "created", "output": args.out, "review": "draft gates require review"})

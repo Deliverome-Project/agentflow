@@ -210,3 +210,37 @@ def test_new_reporter_uses_instrument_logicle_without_rewriting_existing(demo, t
     assert (
         add_reporter(recipe, sample, "gfp", "BL1-A")["transforms"]["BL1-A"] == recipe["transforms"]["BL1-A"]
     )
+
+
+def test_init_custom_markers_skip_default_placeholders_and_attach_under_live(demo, tmp_path):
+    from agentflow.engine import load_recipe
+
+    out = tmp_path / "custom-panel"
+    assert (
+        main(
+            [
+                "init",
+                str(demo / "sample-1.fcs"),
+                "--out",
+                str(out),
+                "--compensation",
+                "none",
+                "--marker",
+                "ALFA=BL1-A",
+                "--marker",
+                "SPY=RL1-A",
+                "--marker",
+                "live=BV1-A",
+            ]
+        )
+        == 0
+    )
+    recipe = load_recipe(out / "recipe.json")
+    gates = {g["name"]: g for g in recipe["gates"]}
+    assert {"cells", "singlets", "live", "ALFA", "SPY"} <= set(gates)
+    assert gates["ALFA"]["parent"] == "live"
+    assert gates["SPY"]["parent"] == "live"
+    assert not recipe.get("pending_gates")
+    assert (
+        main(["init", str(demo / "sample-1.fcs"), "--out", str(tmp_path / "bad"), "--marker", "INVALID"]) == 1
+    )

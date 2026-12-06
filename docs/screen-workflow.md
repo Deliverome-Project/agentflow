@@ -415,14 +415,21 @@ for the full-resolution image. Applying the draft matrix is still a separate act
   `Ctrl+↑`/`Ctrl+↓` step populations; `R` marks reviewed and advances; `P` pins or
   unpins the active sample as a reference overlay; `F` toggles **Focus plot**;
   `F2` renames the selected population; **Review all** in the sidebar marks all gates
-  in the active scope reviewed in one undoable step.
+  in the active scope reviewed in one undoable step, and clicking **Save & close**
+  while unreviewed gates remain prompts to either mark them reviewed or save as Draft.
 - **All populations** is the default overview mode, avoiding full-plate FCS scans on
   open; **Compare samples** prepares only the visible 4-sample page when fixed axes
-  are active.
-- **Import gates from recipe…** (**Analysis** menu, or CLI `agentflow import-template
-  <source> --sample <fcs> --out <draft.yaml>`) copies compatible gates and transforms
-  from an existing recipe, explicitly lists any gates skipped for missing detectors,
-  clears sample overrides, and resets every imported gate to `reviewed: false`.
+  are active. Both the population sidebar and overview panel are resizable.
+- **Import gates from recipe…** (**Analysis** menu, **Import FCS files…** starting
+  template option, or CLI `agentflow import-template <source> --sample <fcs> --out <draft.yaml>`)
+  copies compatible gates and transforms from an existing recipe, explicitly lists any
+  gates skipped for missing detectors, clears sample overrides, and resets every imported
+  gate to `reviewed: false`.
+- **Switch recipe in folder** (**Analysis** menu) lists sibling `gates*.yaml` / `recipe*.json`
+  files in the same experiment folder for 1-click switching across cell-line recipes.
+- **Custom panels in `agentflow init`:** pass repeatable `--marker NAME=DETECTOR`
+  flags (for example `--marker live=FL1-A --marker ALFA=FL11-A --marker SPY=FL5-A`)
+  instead of relying on the default GFP/mScarlet/Cy5 placeholders.
 - **Open analysis folder…** in the launcher auto-detects `gates.{yaml,yml,json}` as
   well as `recipe.{yaml,yml,json}` and remembers recently opened analyses.
 

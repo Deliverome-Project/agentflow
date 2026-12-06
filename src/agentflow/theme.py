@@ -61,7 +61,8 @@ def desktop_style():
     QLabel#badge[state="reviewed"] {{ background: {SAGE_BG}; color: {SAGE_INK}; border: 1px solid {SAGE_LINE}; }}
     QLabel#badge[state="exception"] {{ background: {AMBER_BG}; color: {AMBER_INK}; border: 1px solid {AMBER_LINE}; }}
     QLabel#badge[state="draft"] {{ background: {SOFT}; color: {BERRY}; border: 1px solid #f0cfd6; }}
-    QLabel#review_warn {{ background: {AMBER_BG}; color: {AMBER_INK}; border: 1px solid {AMBER_LINE}; border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 600; }}
+    QLabel#review_warn, QPushButton#review_warn {{ background: {AMBER_BG}; color: {AMBER_INK}; border: 1px solid {AMBER_LINE}; border-radius: 6px; padding: 4px 9px; font-size: 11px; font-weight: 600; }}
+    QPushButton#review_warn:hover {{ background: #fae8c5; border-color: #d6a95c; color: {AMBER_INK}; }}
     QFrame#card {{ background: {BG}; border: 1px solid {LINE}; border-radius: 10px; }}
     QFrame#divider {{ background: {LINE}; max-width: 1px; min-width: 1px; margin: 3px 2px; }}
     QTreeWidget {{ background: transparent; border: none; outline: none; show-decoration-selected: 1; }}

@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from .engine import prepare
+from .engine import load_recipe, prepare, save_recipe
+from .templates import import_gate_template
 from .workflow import scaffold
 
 
-def create_project(files, output, compensation, example=False):
+def create_project(files, output, compensation, example=False, template_recipe=None):
     files = [Path(path).resolve() for path in files]
     if not files or len({p.stem for p in files}) != len(files):
         raise ValueError("Choose FCS files with unique sample names")
@@ -21,6 +22,13 @@ def create_project(files, output, compensation, example=False):
     staging = Path(tempfile.mkdtemp(prefix=".agentflow-import-", dir=output.parent))
     try:
         recipe = scaffold(files[0], staging / "project", example=example, compensation=compensation)
+        if template_recipe is not None:
+            source = load_recipe(template_recipe)
+            prepared_first = prepare(files[0], recipe)
+            recipe, _ = import_gate_template(
+                recipe, source, prepared_first.sample, include_compensation=False
+            )
+            save_recipe(staging / "project/recipe.json", recipe)
         for path in files:
             prepare(path, recipe)
         pd.DataFrame([{"sample_id": p.stem, "fcs_path": str(p), "group": "Samples"} for p in files]).to_csv(

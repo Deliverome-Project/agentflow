@@ -260,25 +260,27 @@ CI are documented in [Security checks](docs/security-checks.md).
 
 ### Editing gate shapes and names
 
-Plots now default to density-colored dots: blue is sparse and red is dense.
-Threshold gates open against a second detector (usually SSC-A); choose
-**Plot settings → Histogram** for a one-dimensional view, or **Threshold plot Y**
-to change the second axis. Counts always use every event. Axes and selectors show
-FCS stain names alongside the original detector IDs, with configurable
-per-instrument channel aliases (a CytoFLEX table is built in) as a fallback. See [channel names and MA900 metadata](docs/channel-labels.md)
+Plots default to density-colored dots: blue is sparse and red is dense.
+Threshold and linked **− / +** split gates open against a second detector (usually
+SSC-A); open the **Display** drawer and choose **Histogram** for a one-dimensional
+view, or click the Y-axis label to change the second detector without locking gate
+edits. Counts always use every event. Axes and selectors show FCS stain names
+alongside the original detector IDs, with configurable per-instrument channel
+aliases (a CytoFLEX table is built in) as a fallback. See [channel names and MA900 metadata](docs/channel-labels.md)
 and [96-well performance measurements](docs/performance.md).
 
 In **Edit gate** mode, drag inside a rectangle or completed polygon to move the
 whole gate; drag its handles to reshape it. For polygons, **Ctrl+click** inserts a
-vertex on the nearest edge and right-clicking a vertex removes it. To draw a new
-polygon, press **Esc**, click each point, then click the first point to finish
-(no modifier key is needed). The **Draw polygon** action also starts a fresh
-polygon. Pan/Zoom mode and alternate-axis previews do not edit gates; switch back
-to Edit gate and the gating axes first.
+vertex on the nearest edge and right-clicking a vertex removes it. Use **+ Draw ▾**
+(or press **N**) to draw a new polygon, rectangle, threshold, or linked **− / +**
+split directly on the current parent plot without leaving the main canvas, or
+choose **Analysis → Import gates from recipe…** (CLI: `agentflow import-template`)
+to reuse gates from a prior experiment. Pan/Zoom mode and alternate-axis previews
+do not edit gates; switch back to Edit gate and the gating axes first.
 
-Select a population and choose **Rename population…** below the population tree
-(or from the Analysis/right-click menu in the multi-sample viewer). Names are
-shared across samples: choose **All samples** before renaming. Children, Boolean
-references and sample-specific adjustments follow the new name; membership and
-review status are preserved. Undo/Redo includes renames. **Save** writes the new
-name to the recipe; previously exported results are unchanged until rerun.
+Select a population and press **F2** (or right-click it in the population tree /
+choose **Analysis → Rename population…**) to rename it. Names are shared across
+samples: choose **All samples** before renaming. Children, Boolean references and
+sample-specific adjustments follow the new name; membership and review status are
+preserved. Undo/Redo includes renames. **Save** writes the new name to the recipe;
+previously exported results are unchanged until rerun.
