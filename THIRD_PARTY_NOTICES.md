@@ -13,9 +13,12 @@ Upstream: https://github.com/whitews/FlowKit
 Pinned commit: f2159043b6a56e527d4baacf97490caf8354618e (tag 1.3.2).
 
 Our copy lives under `agentflow._vendor.flowkit`. See its `AGENTFLOW.md` for
-modifications and `UPSTREAM.json` for original file checksums. No upstream
-endorsement is implied. Other installed dependencies retain their own licenses;
-they are not vendored in this repository.
+modifications and `UPSTREAM.json` for original file checksums. In particular,
+FlowKit's upstream `_wsp_transforms.py` biexponential lookup-table port (which
+referenced cytolib/TreeStar) has been replaced cleanly with BSD-3-Clause
+`flowutils.transforms.logicle_inverse`. No upstream endorsement is implied.
+Other installed dependencies retain their own licenses; they are not vendored in
+this repository.
 
 For the original scientific publication, full author list, and citation guidance,
 see [Scientific credits](CREDITS.md).

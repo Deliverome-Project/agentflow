@@ -10,10 +10,10 @@ save the analysis as YAML or JSON. The same configuration can be rerun from the
 command line or Python, including by coding agents. A bundled, modified copy of
 [FlowKit](https://github.com/whitews/FlowKit) provides the analysis engine.
 
-> **Active development — early evaluation release.** Interfaces, configuration
-> formats and workflows may change. Pin a commit for reproducible work. Generated
-> gates are starting points for human review, and synthetic tests do not establish
-> validation for your instrument, controls or assay.
+> **Scientific validation note:** Generated draft gates are starting points for
+> human review. Synthetic regression tests and representative instrument checks do
+> not replace validating compensation, controls, and gating on your own instrument
+> and assay. Pin a release tag or commit SHA for reproducible analyses.
 
 ## How to cite
 
@@ -46,50 +46,59 @@ control, or assay; see [current validation limits](docs/compensation-audit.md).
 
 ## What you can do
 
-- Review hierarchical polygon, rectangle, histogram, Boolean and reporter-ratio
-  gates in a Qt/Matplotlib desktop interface.
-- Apply shared gates across samples, with explicit sample-specific exceptions.
-- Compare samples using scatter, density, contour and histogram plots, group
-  colors, and mean or median fluorescence summaries.
-- Apply embedded or imported compensation matrices, or estimate spillover from
-  user-defined single-stain control populations.
-- Run batches without a display, export per-event Parquet and summary CSV, and
-  exchange supported gate definitions through Gating-ML.
-- Preserve gate settings, input fingerprints, reported instrument metadata and
-  software provenance for review and reruns.
+- Review and draw hierarchical polygon, rectangle, threshold, linked **− / +** split,
+  quadrant, Boolean, and reporter-ratio gates directly on the live plot in an optional
+  Qt/Matplotlib desktop workbench.
+- Reuse gate templates across experiments (**Import gates from recipe…** /
+  `agentflow import-template`), anchor thresholds to unstained/control percentiles
+  (**Anchor to control…** / `agentflow init --unstained`), and apply shared gates with
+  explicit sample-specific exceptions.
+- Build plate- and well-aware sample sheets automatically from FCS folders
+  (`agentflow sheet`), fuzzy-jump across hundreds of wells (`Ctrl+K`), and compare
+  samples with density dots, scatter, contour, stacked mode-normalized **Offset histograms**,
+  **Plate maps**, and **MFI / gMFI / Median** summaries with 1-click 300-DPI PNG/SVG/PDF export.
+- Apply embedded or imported spillover matrices (including reusing a matrix from a prior
+  recipe), or estimate spillover from single-stain controls with optional separate
+  unstained wells, cleanup gates, and size-matched slope estimation for dim controls.
+- Run headless batches (`agentflow run`, with `--no-plots` / `--no-events` for fast
+  iteration), diff recipes (`agentflow diff`), inspect the JSON Schema (`agentflow schema`),
+  export per-event Parquet and `summary.csv` (including `gmean_signal`), and exchange
+  gates via Gating-ML.
+- Preserve gate settings, input SHA-256 fingerprints, reported instrument metadata,
+  and software provenance for review and reruns.
 
 ## Installation
 
-Python **3.14 or newer** and [uv](https://docs.astral.sh/uv/) are required for the
-source-checkout instructions below. The distribution is `agentflow-cytometry`;
-the Python import and executable are `agentflow`. It is not currently published
-on PyPI and is unrelated to other packages named AgentFlow.
+Agentflow requires **Python 3.14+** and [uv](https://docs.astral.sh/uv/). The
+distribution name is `agentflow-cytometry`; the Python import and CLI executable
+are `agentflow` (unrelated to other packages named AgentFlow).
+
+### Install into an existing Python project (recommended for reproducible analyses)
+
+Pin a release tag or reviewed commit SHA and keep your `uv.lock`:
+
+```sh
+# Headless CLI & Python API (no Qt required)
+uv add 'agentflow-cytometry @ git+https://github.com/Deliverome-Project/agentflow.git@<tag-or-commit>'
+
+# With the optional desktop gate editor (PySide6)
+uv add 'agentflow-cytometry[gui] @ git+https://github.com/Deliverome-Project/agentflow.git@<tag-or-commit>'
+```
+
+### Run from a source checkout
 
 ```sh
 git clone https://github.com/Deliverome-Project/agentflow.git
 cd agentflow
-uv sync
-```
-
-This installs the headless analysis tools. For the desktop editor:
-
-```sh
-uv sync --extra gui
+uv sync                 # headless CLI and Python library
+uv sync --extra gui     # adds the desktop gate editor (PySide6)
 uv run agentflow gui
 ```
 
-The repository is currently private while public-release preparation is underway;
-cloning requires access until its visibility changes. On minimal Ubuntu systems,
-the desktop also needs `libegl1`, `libopengl0` and `libxkbcommon0`. Headless analysis
-does not require Qt.
+### Platform notes
 
-To use Agentflow in another Python project, pin a specific reviewed commit:
-
-```sh
-uv add 'agentflow-cytometry @ git+https://github.com/Deliverome-Project/agentflow.git@<commit-sha>'
-```
-
-Replace `<commit-sha>` with the full commit identifier and retain your lockfile.
+- **macOS:** Works out of the box with `uv sync --extra gui`.
+- **Ubuntu / minimal Linux (desktop GUI only):** Install `libegl1`, `libopengl0`, and `libxkbcommon0`. Headless batch runs never require Qt or a display server.
 
 ## Try a synthetic experiment
 
@@ -133,9 +142,17 @@ such as dose and replicate, are retained as metadata. See the
 [sample-sheet and screen workflow guide](docs/screen-workflow.md).
 
 ```sh
+uv run agentflow sheet raw_fcs/ --out samples.csv --plate-map plate_map.csv
+uv run agentflow init raw_fcs/01-Well-A1.fcs --out workflow --marker live=FL1-A --marker ALFA=FL11-A --unstained raw_fcs/01-Well-F5.fcs
 uv run agentflow validate gates.yaml
+uv run agentflow diff old_gates.yaml gates.yaml --sample raw_fcs/01-Well-A1.fcs
 uv run agentflow run samples.csv --recipe gates.yaml --out runs/experiment-01
 ```
+
+Pass `--no-plots` and/or `--no-events` to `agentflow run` for fast iterative
+`summary.csv` and `quality.csv` regeneration on large multi-plate screens.
+Run `uv run agentflow schema` to emit the JSON Schema (Draft 2020-12) for
+gating recipes.
 
 Batch QC rendering uses four processes by default; add `--workers 1` to reduce
 memory use. Plate summaries cache exact all-event statistics separately from
@@ -158,22 +175,30 @@ logicle W when negatives pile up at zero) and migrates its gates through raw
 signal so they keep their boundaries; see the screen workflow guide. Histogram
 gates default to bounded intervals.
 
-The population gallery supports navigation between gates, and sample comparisons
-use a fixed 2×2 grid. Fluorescence summaries show up to 30 samples per page and can
-follow the selected population. Mean and median are computed before display
-transforms, after compensation when applied. MFI means arithmetic mean here;
-replicate averaging and error bars are not inferred automatically.
+The population gallery supports navigation between gates, **Compare samples**
+uses a fixed 2×2 grid, and **Offset histograms** stacks mode-normalized (`% of peak`)
+traces with optional pinned reference overlays and 1-click 300-DPI PNG/SVG/PDF
+export. Fluorescence summaries show up to 30 samples per page, follow the selected
+population, and support arithmetic mean (**MFI**), positive-event geometric mean
+(**gMFI**, matching CytExpert/FlowJo), and **Median** — all computed before display
+transforms, after compensation when applied. Replicate averaging and error bars
+are not inferred automatically.
 
 Editing a gate marks that gate reviewed; affected descendants need separate
-review. Saving alone does not approve untouched draft gates. See
-[saved analyses and review state](docs/saved-analysis.md) for details.
+review. **Review all** marks all populations in the current scope reviewed
+(undoable), and saving with unreviewed gates offers a review confirmation prompt.
+See [saved analyses and review state](docs/saved-analysis.md) for details.
 
 ### Compensation
 
-Choose an embedded FCS matrix, import a labelled spillover matrix, or calculate
-one from explicitly selected positive and negative populations in single-stain
-controls. The control viewer uses logicle with raw-signal thresholds; display transforms
-do not change control selection or matrix estimates. Both CLI and desktop workflows are available:
+Choose an embedded FCS matrix, import a labelled CSV/TSV/JSON spillover matrix
+(or copy a validated matrix directly from a prior recipe), or calculate one from
+single-stain controls — supporting both single-file negative/positive thresholds
+and separate unstained control wells with optional cleanup gates and either
+`median` or FSC/SSC size-matched `slope` estimation (for dim cell controls).
+The control viewer overlays the cleanup-gated unstained distribution and `p99.5`
+cutoff in logicle display with raw-signal thresholds; display transforms do not
+change control selection or matrix estimates. Both CLI and desktop workflows are available:
 
 ```sh
 uv run agentflow compensation import matrix.csv --out compensation.json
@@ -236,6 +261,7 @@ are in the [roadmap](docs/roadmap.md) and
 are not necessarily implemented.
 
 ```sh
+python3 scripts/check_file_sizes.py
 uv run ruff check .
 uv run pytest -q
 uv build
@@ -252,8 +278,8 @@ No upstream endorsement is implied. See [third-party notices](THIRD_PARTY_NOTICE
 Original Agentflow code and documentation are licensed under the
 [MIT License](LICENSE), copyright 2026 Becca Carlson. This grant excludes
 bundled third-party code, schemas and fonts, which retain their own licenses
-and notices. Public distribution of the complete bundle remains subject to the
-outstanding [release review](docs/release-review.md).
+and notices. See [release review](docs/release-review.md) for licensing
+provenance resolution and packaging invariants.
 
 Dependency quarantine, credential scanning, release-content guards, and desktop
 CI are documented in [Security checks](docs/security-checks.md).
