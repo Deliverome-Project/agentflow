@@ -57,6 +57,9 @@ class QuickDraw:
         self.qd_name.setPlaceholderText("Optional now (prompts after draw)")
         self.qd_name.setMinimumWidth(140)
         row1.addWidget(self.qd_name, 1)
+        self.qd_anchor_button = button("Anchor to control…", self._qd_anchor_control)
+        self.qd_anchor_button.setToolTip("Place this threshold or −/+ split at a control sample percentile")
+        row1.addWidget(self.qd_anchor_button)
         row1.addWidget(button("Cancel", self.cancel_quick_draw))
         outer.addLayout(row1)
 
@@ -175,6 +178,7 @@ class QuickDraw:
         else:
             self.qd_name.setPlaceholderText("Name (e.g. mScarlet+)")
             self.qd_hint.setText("Drag a rectangle directly on the plot.")
+        self.qd_anchor_button.setVisible(mode in {"split", "threshold_above", "threshold_below"})
 
         if self.selector:
             self.selector.disconnect_events()
@@ -346,7 +350,28 @@ class QuickDraw:
             self.message.setText(str(error))
             self._qd_refresh()
 
-    def _qd_commit_threshold(self, value, _high):
+    def _qd_anchor_control(self):
+        from .workbench_quick_dialogs import AnchorControlDialog
+
+        if not self._quick_draw_active:
+            return
+        mode = self.qd_mode.currentData()
+        if mode not in {"split", "threshold_above", "threshold_below"}:
+            return
+        parent = self.qd_parent.currentText()
+        x_ch = self.qd_x.currentData()
+        if not x_ch:
+            return
+        dialog = AnchorControlDialog(self, parent, x_ch)
+        if dialog.exec() != W.QDialog.Accepted or dialog.result_threshold is None:
+            return
+        note = (
+            f"Anchored to {dialog.result_record['sample_id']} "
+            f"p{dialog.result_percentile:g} on {parent}."
+        )
+        self._qd_commit_threshold(dialog.result_threshold, None, note=note)
+
+    def _qd_commit_threshold(self, value, _high, note=None):
         if not self._quick_draw_active:
             return
         mode = self.qd_mode.currentData()
@@ -360,23 +385,27 @@ class QuickDraw:
         try:
             if mode == "split":
                 self.state.split_range(name, parent, x_ch, cut, reviewed=True, extra_channels=[y_ch])
+                if note:
+                    for g in self.state.recipe["gates"]:
+                        if g.get("split_group") == name:
+                            g["note"] = note
                 self._qd_finish(f"{name}+", y_display_channel=y_ch)
-                self.message.setText(f"Created linked split {name}− / {name}+ · Undo is available.")
+                self.message.setText(note or f"Created linked split {name}− / {name}+ · Undo is available.")
             else:
                 bounds = [None, cut] if mode == "threshold_below" else [cut, None]
-                self.state.add_gate(
-                    {
-                        "name": name,
-                        "parent": parent,
-                        "kind": "range",
-                        "channels": [x_ch],
-                        "bounds": bounds,
-                        "reviewed": True,
-                    },
-                    extra_channels=[y_ch],
-                )
+                gate = {
+                    "name": name,
+                    "parent": parent,
+                    "kind": "range",
+                    "channels": [x_ch],
+                    "bounds": bounds,
+                    "reviewed": True,
+                }
+                if note:
+                    gate["note"] = note
+                self.state.add_gate(gate, extra_channels=[y_ch])
                 self._qd_finish(name, y_display_channel=y_ch)
-                self.message.setText(f"Created threshold {name} · Undo is available.")
+                self.message.setText(note or f"Created threshold {name} · Undo is available.")
         except (ValueError, KeyError, TypeError, OSError) as error:
             self.message.setText(str(error))
             self._qd_refresh()

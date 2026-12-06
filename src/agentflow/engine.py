@@ -143,6 +143,15 @@ def analyze_sample(path, recipe):
     return summarize(prepared, recipe, evaluate(prepared, recipe))
 
 
+def geometric_mean(values):
+    """Geometric mean over strictly positive finite values (CytExpert / FlowJo convention)."""
+    arr = np.asarray(values, dtype=float)
+    positive = arr[np.isfinite(arr) & (arr > 0)]
+    if not len(positive):
+        return None
+    return float(np.exp(np.log(positive).mean()))
+
+
 def summarize(prepared, recipe, masks):
     from .recipes import require_complete
     require_complete(recipe)
@@ -174,6 +183,7 @@ def summarize(prepared, recipe, masks):
                 "max": np.max,
             }.items():
                 row[f"{name}_signal:{channel}"] = float(function(finite)) if len(finite) else None
+            row[f"gmean_signal:{channel}"] = geometric_mean(finite)
             for name, value in zip(["p05", "p25", "p75", "p95"], quantiles, strict=False):
                 row[f"{name}_signal:{channel}"] = None if value is None else float(value)
             row[f"sd_signal:{channel}"] = float(np.std(finite, ddof=1)) if len(finite) > 1 else None

@@ -55,7 +55,7 @@ class WorkbenchGalleryMixin:
                 plate = plates[min(self.gallery_page.value(), len(plates)) - 1]
                 records = [r for r in records if r.get("plate", "Unassigned") == plate]
                 population = gate["name"]
-                detector = gate["channels"][0] if self.plate_metric.currentIndex() == 2 else None
+                detector = gate["channels"][0] if self.plate_metric.currentIndex() in (2, 3) else None
             elif self.gallery_mode.currentIndex() == 1 and gate:
                 population = gate["name"] if gate["kind"] == "boolean" else gate["parent"]
                 detector = tuple(self.display_channels(gate))
@@ -257,13 +257,15 @@ class WorkbenchGalleryMixin:
     def sample_summary_table(self):
         from .sample_summary import signal_summary
 
+        stats = ["mean", "median", "gmean"]
+        index = self.summary_statistic.currentIndex()
         return signal_summary(
             self.selected_records(),
             self.session,
             self.state.recipe,
             self.summary_population.currentText(),
             self.summary_detector.currentData(),
-            "mean" if self.summary_statistic.currentIndex() == 0 else "median",
+            stats[index] if 0 <= index < len(stats) else "mean",
         )
 
     def export_sample_summary(self):
@@ -376,12 +378,14 @@ class WorkbenchGalleryMixin:
                 return
             metric = self.plate_metric.currentIndex()
             metrics = self.session.metrics(
-                r, self.state.recipe, gate["name"], gate["channels"][0] if metric == 2 else None
+                r, self.state.recipe, gate["name"], gate["channels"][0] if metric in (2, 3) else None
             )
             count, parent = metrics["event_count"], metrics["parent_count"]
             value = count if metric == 1 else (100 * count / parent if parent else np.nan)
             if metric == 2:
                 value = metrics["median"]
+            elif metric == 3:
+                value = metrics["gmean"]
             entries.append((location, value))
             positions[location] = r["sample_id"]
         large = any(row > 7 or col > 11 for row, col in positions)

@@ -62,6 +62,9 @@ def _build_experiment_bar(win, records, recipe):
         win.sample_choice.addItem(f"{r['sample_id']} · {r['group']}")
     win.sample_choice.currentIndexChanged.connect(win.switch_sample)
     top.addWidget(win.sample_choice, 1)
+    win.find_sample_button = button("Find", win.jump_sample_dialog)
+    win.find_sample_button.setToolTip("Search samples by ID, well, plate, condition, or group (Ctrl+K)")
+    top.addWidget(win.find_sample_button)
     win.previous_sample = button("‹", lambda: win.step_sample(-1))
     win.previous_sample.setToolTip("Previous sample in the comparison group (shortcut: [ or ←)")
     win.previous_sample.setFixedWidth(28)
@@ -147,6 +150,9 @@ def _build_plot_controls_and_drawer(win, recipe):
     win.next_draft_button = button("Next draft →", win.next_draft)
     win.next_draft_button.setToolTip("Jump to the next unreviewed or unfinished population")
     win.stats_layout.insertWidget(win.stats_layout.count() - 1, win.next_draft_button)
+    win.anchor_bounds_button = button("Anchor to control…", win.anchor_threshold_dialog)
+    win.anchor_bounds_button.setToolTip("Set this threshold from a control sample percentile (e.g. WT 99.5%)")
+    win.bounds_widget.layout().addWidget(win.anchor_bounds_button)
     settings = W.QHBoxLayout()
     settings.setSpacing(6)
     win.plot_type = W.QComboBox()
@@ -262,7 +268,9 @@ def _build_gallery_panel(win, recipe):
     if preferred in detectors:
         win.summary_detector.setCurrentIndex(detectors.index(preferred))
     win.summary_statistic = W.QComboBox()
-    win.summary_statistic.addItems(["MFI (arithmetic mean)", "Median fluorescence"])
+    win.summary_statistic.addItems(
+        ["MFI (arithmetic mean)", "Median fluorescence", "gMFI (geometric mean)"]
+    )
     for title, control in [
         ("Population", win.summary_population),
         ("Detector", win.summary_detector),
@@ -273,7 +281,9 @@ def _build_gallery_panel(win, recipe):
     summary_layout.addRow(button("Export summary CSV…", win.export_sample_summary))
     gallery_layout.addWidget(win.summary_controls)
     win.plate_metric = W.QComboBox()
-    win.plate_metric.addItems(["% of parent", "Event count", "Median signal (first detector)"])
+    win.plate_metric.addItems(
+        ["% of parent", "Event count", "Median signal (first detector)", "gMFI (first detector)"]
+    )
     win.plate_metric.currentIndexChanged.connect(win.request_gallery)
     gallery_layout.addWidget(win.plate_metric)
     win.plate_metric.hide()

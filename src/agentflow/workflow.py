@@ -125,13 +125,30 @@ def add_reporter(recipe, sample_path, role, channel, confirmed=False):
     return recipe
 
 
-def add_marker(recipe, sample_path, name, channel, confirmed=False):
+def control_threshold(prepared, masks, parent, channel, percentile=99.5):
+    """Return the transformed-space quantile of `channel` within `parent` events."""
+    if not 0 < percentile < 100:
+        raise ValueError("Anchor percentile must be strictly between 0 and 100")
+    if parent not in masks:
+        raise ValueError(f"Parent population not found: {parent}")
+    if channel not in prepared.transformed:
+        raise ValueError(f"Channel not transformed in sample: {channel}")
+    values = prepared.transformed.loc[masks[parent], channel].to_numpy()
+    finite = values[np.isfinite(values)]
+    if not len(finite):
+        raise ValueError(f"Parent '{parent}' has no finite events for {channel}")
+    return float(np.quantile(finite, percentile / 100.0))
+
+
+def add_marker(
+    recipe, sample_path, name, channel, confirmed=False, *, unstained_sample=None, anchor_percentile=99.5
+):
     """Map any custom fluorescence marker name to an acquired detector as a draft range gate."""
     recipe = copy.deepcopy(recipe)
     name = name.strip()
     if not name or name == "root":
         raise ValueError("Marker name must be nonempty and not 'root'")
-    if name in ROLES:
+    if name in ROLES and unstained_sample is None:
         return add_reporter(recipe, sample_path, name, channel, confirmed=confirmed)
     sample = sample_path if isinstance(sample_path, fk.Sample) else fk.Sample(str(sample_path))
     if channel not in sample.pnn_labels:
@@ -143,29 +160,54 @@ def add_marker(recipe, sample_path, name, channel, confirmed=False):
     recipe["transforms"].setdefault(channel, default_transform(sample, channel))
     recipe.setdefault("channel_roles", {})[name] = {"detector": channel, "confirmed": confirmed}
     names = [g["name"] for g in recipe["gates"]]
-    parent = "live" if "live" in names else ("singlets" if "singlets" in names else "cells" if "cells" in names else "root")
-    prepared = prepare(sample, recipe)
-    data = prepared.transformed.loc[evaluate(prepared, recipe)[parent], channel].to_numpy()
-    if not len(data):
-        raise ValueError("Parent has no events; adjust parent gates first")
-    threshold = float(np.quantile(data, 0.8))
-    recipe["gates"].append(
-        {
-            "name": name,
-            "parent": parent,
-            "kind": "range",
-            "channels": [channel],
-            "bounds": [threshold, None],
-            "reviewed": False,
-            "label": name,
-            "note": "Draft 80th-percentile threshold; use biological controls to review.",
-        }
+    parent = (
+        "live"
+        if name != "live" and "live" in names
+        else ("singlets" if "singlets" in names else "cells" if "cells" in names else "root")
     )
+    anchor_source = unstained_sample if unstained_sample is not None and name != "live" else sample
+    prepared = prepare(anchor_source, recipe)
+    masks = evaluate(prepared, recipe)
+    pct = anchor_percentile if unstained_sample is not None and name != "live" else 80.0
+    threshold = control_threshold(prepared, masks, parent, channel, pct)
+    if unstained_sample is not None and name != "live":
+        src_name = Path(unstained_sample).name if not isinstance(unstained_sample, fk.Sample) else unstained_sample.id
+        note = f"Draft threshold anchored to {src_name} p{anchor_percentile:g} on {parent}; review before analysis."
+    else:
+        note = "Draft 80th-percentile threshold; use biological controls to review."
+    gate = {
+        "name": name,
+        "parent": parent,
+        "kind": "range",
+        "channels": [channel],
+        "bounds": [None, threshold] if name == "live" else [threshold, None],
+        "reviewed": False,
+        "label": TITLES.get(name, name),
+        "note": note,
+    }
+    if name == "live":
+        position = next(
+            (i for i, g in enumerate(recipe["gates"]) if g["name"] in ROLES), len(recipe["gates"])
+        )
+        recipe["gates"].insert(position, gate)
+    else:
+        recipe["gates"].append(gate)
+    recipe["pending_gates"] = [p for p in recipe.get("pending_gates", []) if p["name"] != name]
     validate(recipe)
     return recipe
 
 
-def scaffold(sample_path, output, roles=None, example=False, compensation="fcs", matrix_path=None, markers=None):
+def scaffold(
+    sample_path,
+    output,
+    roles=None,
+    example=False,
+    compensation="fcs",
+    matrix_path=None,
+    markers=None,
+    unstained_sample=None,
+    anchor_percentile=99.5,
+):
     out = Path(output)
     if out.exists():
         raise ValueError("Example/workflow folder already exists")
@@ -249,12 +291,31 @@ def scaffold(sample_path, output, roles=None, example=False, compensation="fcs",
             )
     for role, channel in (roles or {}).items():
         if channel:
-            recipe = add_reporter(recipe, sample, role, channel, confirmed=not example)
+            if unstained_sample is not None and role != "live":
+                recipe = add_marker(
+                    recipe,
+                    sample,
+                    role,
+                    channel,
+                    confirmed=not example,
+                    unstained_sample=unstained_sample,
+                    anchor_percentile=anchor_percentile,
+                )
+            else:
+                recipe = add_reporter(recipe, sample, role, channel, confirmed=not example)
     # Apply 'live' first if supplied in custom markers so downstream markers attach under 'live'.
     ordered_markers = sorted((markers or {}).items(), key=lambda kv: kv[0] != "live")
     for marker_name, channel in ordered_markers:
         if channel:
-            recipe = add_marker(recipe, sample, marker_name, channel, confirmed=not example)
+            recipe = add_marker(
+                recipe,
+                sample,
+                marker_name,
+                channel,
+                confirmed=not example,
+                unstained_sample=unstained_sample,
+                anchor_percentile=anchor_percentile,
+            )
     out.mkdir(parents=True)
     save_recipe(out / "recipe.json", recipe)
     with (out / "samples.csv").open("w", newline="") as handle:

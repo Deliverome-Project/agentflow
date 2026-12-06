@@ -181,9 +181,11 @@ class SampleSession:
                 if detector is not None:
                     values = prepared.values.loc[masks[name], detector].to_numpy()
                     finite = values[np.isfinite(values)]
+                    positive = finite[finite > 0]
                     result.update(
                         finite_event_count=len(finite),
                         mean=float(np.mean(finite)) if len(finite) else np.nan,
+                        gmean=float(np.exp(np.log(positive).mean())) if len(positive) else np.nan,
                         median=float(np.median(finite)) if len(finite) else np.nan,
                     )
                 self.summaries[metric_key(name)] = result
