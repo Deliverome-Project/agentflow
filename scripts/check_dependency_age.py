@@ -5,6 +5,7 @@ all platform/Python variants and optional groups, not just the active environmen
 """
 import json
 import sys
+import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -27,8 +28,16 @@ def check_package(package, now, fetch=None):
     name, version = package["name"], package["version"]
     if fetch is None:
         def fetch(url):
-            with urlopen(url, timeout=30) as response:
-                return json.load(response)
+            last_error = None
+            for attempt in range(3):
+                try:
+                    with urlopen(url, timeout=30) as response:
+                        return json.load(response)
+                except OSError as error:
+                    last_error = error
+                    if attempt < 2:
+                        time.sleep(0.5 * (attempt + 1))
+            raise last_error
     metadata = fetch(f"https://pypi.org/pypi/{name}/{version}/json")
     files = {f["digests"]["sha256"]: f for f in metadata["urls"]}
     artifacts = package.get("wheels", []) + ([package["sdist"]] if "sdist" in package else [])

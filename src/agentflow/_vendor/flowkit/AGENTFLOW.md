@@ -48,3 +48,14 @@ part of our freely editable Python implementation.
 - In `_models/sample.py`, replaced deprecated `DataFrame.sort_index(inplace=True)` and
   `DataFrame.reset_index(drop=True, inplace=True)` with reassignment (`self.channels = ...`)
   to avoid `Pandas4Warning` under pandas 3.1+ and keep compatibility with pandas 4 (PDEP-8).
+
+## Clean-room biexponential LUT replacement (2026-12-06)
+
+- In `_models/transforms/_wsp_transforms.py`, removed the upstream `_log_root` and
+  `generate_biex_lut` port (which referenced `cytolib` / legacy TreeStar Java code) and
+  reimplemented `generate_biex_lut` cleanly via BSD-3-Clause `flowutils.transforms.logicle_inverse`
+  (Parks, Roederer & Moore, 2006, Cytometry Part A 69A:541–551).
+- Preserves the `WSPBiexTransform`, `WSPLogTransform`, and `generate_biex_lut` public APIs
+  for FlowJo `.wsp` workspace compatibility while eliminating AGPL-3.0 / proprietary provenance
+  ambiguity. Agentflow's own gating engine continues to use FlowKit's native `LogicleTransform`,
+  `AsinhTransform`, and `LinearTransform`. Covered by `tests/test_vendor.py`.
