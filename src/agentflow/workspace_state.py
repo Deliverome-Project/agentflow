@@ -25,15 +25,29 @@ class WorkspaceState:
     def draft(self, name):
         return next((g for g in self.recipe.get("draft_gates", []) if g["name"] == name), None)
 
+    def _ensure_candidate_transforms(self, candidate, channels):
+        from .workflow import default_transform
+
+        sample = getattr(getattr(self, "prepared", None), "sample", None)
+        if sample is None:
+            return False
+        added = False
+        for channel in channels:
+            if channel not in candidate["transforms"] and channel in sample.pnn_labels:
+                candidate["transforms"][channel] = default_transform(sample, channel)
+                added = True
+        return added
+
     def add_draft(self, name, parent, channels, kind="rectangle"):
         if self.sample_scope:
             raise ValueError("Population structure is shared. Select All samples to create a population.")
         candidate = copy.deepcopy(self.recipe)
+        reprepare = self._ensure_candidate_transforms(candidate, channels)
         candidate["version"] = 2
         candidate.setdefault("draft_gates", []).append(
             {"name": name.strip(), "parent": parent, "channels": channels, "kind": kind}
         )
-        self.apply(candidate, label="create unfinished population")
+        self.apply(candidate, reprepare=reprepare, label="create unfinished population")
 
     def draft_type(self, name, kind, channels=None):
         if self.sample_scope:
@@ -41,9 +55,11 @@ class WorkspaceState:
         candidate = copy.deepcopy(self.recipe)
         draft = next(g for g in candidate["draft_gates"] if g["name"] == name)
         draft["kind"] = kind
+        reprepare = False
         if channels is not None:
+            reprepare = self._ensure_candidate_transforms(candidate, channels)
             draft["channels"] = channels
-        self.apply(candidate, label="choose drawing tool")
+        self.apply(candidate, reprepare=reprepare, label="choose drawing tool")
 
     def complete_draft(self, name, geometry):
         candidate = copy.deepcopy(self.recipe)
@@ -62,6 +78,7 @@ class WorkspaceState:
         if not prefix.strip():
             raise ValueError("Give the quadrant populations a name.")
         candidate = copy.deepcopy(self.recipe)
+        reprepare = self._ensure_candidate_transforms(candidate, channels)
         candidate["version"] = 2
         for suffix, bounds in zip(
             ("--", "+-", "-+", "++"),
@@ -78,7 +95,7 @@ class WorkspaceState:
                     "reviewed": False,
                 }
             )
-        self.apply(candidate, label="create four quadrants")
+        self.apply(candidate, reprepare=reprepare, label="create four quadrants")
 
     def move_quadrants(self, name, x, y):
         gate = self.gate(name)
@@ -99,6 +116,72 @@ class WorkspaceState:
                 member["bounds"] = bounds
                 self.invalidate(candidate, member["name"])
         self.apply(candidate, label="move quadrant thresholds")
+
+    def split_range(self, prefix, parent, channel, threshold, *, reviewed=False, extra_channels=()):
+        """Two linked native range gates partitioning parent into (−) and (+) at one threshold."""
+        if self.sample_scope:
+            raise ValueError("Select All samples to create linked −/+ split populations.")
+        prefix = prefix.strip()
+        if not prefix:
+            raise ValueError("Give the −/+ split populations a name prefix.")
+        candidate = copy.deepcopy(self.recipe)
+        reprepare = self._ensure_candidate_transforms(candidate, [channel, *extra_channels])
+        candidate["version"] = 2
+        cut = float(threshold)
+        for suffix, bounds in (("-", [None, cut]), ("+", [cut, None])):
+            candidate["gates"].append(
+                {
+                    "name": prefix + suffix,
+                    "parent": parent,
+                    "channels": [channel],
+                    "kind": "range",
+                    "bounds": bounds,
+                    "split_group": prefix,
+                    "reviewed": reviewed,
+                }
+            )
+        self.apply(candidate, reprepare=reprepare, label="create −/+ split")
+
+    def move_split(self, name, threshold):
+        """Move both halves of a linked −/+ split together atomically."""
+        gate = self.gate(name)
+        group = gate.get("split_group") if gate else None
+        if not group:
+            raise ValueError("Selected population is not part of a linked −/+ split.")
+        cut = float(threshold)
+        candidate = copy.deepcopy(self.recipe)
+        members = [g for g in candidate["gates"] if g.get("split_group") == group]
+        if not self.sample_scope:
+            sample_overrides = candidate.get("sample_overrides", {}).get(self.sample_id, {})
+            if any("bounds" in sample_overrides.get(m["name"], {}) for m in members):
+                raise ValueError(
+                    "This split has a sample exception. Choose This sample only, or reset its exception."
+                )
+        for member in members:
+            bounds = [None, cut] if member["bounds"][0] is None else [cut, None]
+            if self.sample_scope and self.sample_id:
+                changes = candidate.setdefault("sample_overrides", {}).setdefault(self.sample_id, {})
+                changes.setdefault(member["name"], {})["bounds"] = bounds
+                from .workflow import mark_unreviewed
+
+                affected = mark_unreviewed(self.active_recipe, member["name"])
+                for affected_name in affected:
+                    changes.setdefault(affected_name, {})["reviewed"] = False
+                changes[member["name"]]["reviewed"] = True
+            else:
+                member["bounds"] = bounds
+                self.invalidate(candidate, member["name"])
+                member["reviewed"] = True
+        self.apply(candidate, label="move −/+ split")
+
+    def add_gate(self, gate, *, extra_channels=()):
+        """Add a completed gate directly (e.g., from quick-draw on the canvas)."""
+        if self.sample_scope:
+            raise ValueError("Population structure is shared. Select All samples to create a population.")
+        candidate = copy.deepcopy(self.recipe)
+        reprepare = self._ensure_candidate_transforms(candidate, [*gate["channels"], *extra_channels])
+        candidate["gates"].append(copy.deepcopy(gate))
+        self.apply(candidate, reprepare=reprepare, label=f"draw {gate['name']}")
 
     @property
     def recovery_path(self):

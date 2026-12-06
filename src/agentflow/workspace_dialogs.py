@@ -5,10 +5,11 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PySide6 import QtWidgets as W
 
-from .channel_names import add_detector_choices, channel_label, select_detector
+from .channel_names import add_detector_choices, available_detectors, channel_label, select_detector
 from .desktop import button, label
 from .engine import make_transform
 from .plot_views import apply_axes, axis_range, draw_boundary, draw_events, set_limits, subset_indices
+from .workflow import default_transform
 
 
 class AxisRangesDialog(W.QDialog):
@@ -88,8 +89,9 @@ class QuadrantDialog(W.QDialog):
         gate = window.state.gate(window.active_name)
         self.name = W.QLineEdit()
         self.x, self.y = W.QComboBox(), W.QComboBox()
+        detectors = available_detectors(window.state.prepared.sample, window.state.recipe)
         for combo in (self.x, self.y):
-            add_detector_choices(combo, window.state.prepared.sample, window.state.recipe["transforms"])
+            add_detector_choices(combo, window.state.prepared.sample, detectors)
         self.x_cut, self.y_cut = W.QDoubleSpinBox(), W.QDoubleSpinBox()
         for spin in (self.x_cut, self.y_cut):
             spin.setRange(-1e12, 1e12)
@@ -134,7 +136,11 @@ class QuadrantDialog(W.QDialog):
                     raise ValueError("Enter both thresholds based on your controls.")
                 thresholds = []
                 for i, (combo, spin) in enumerate(((self.x, self.x_cut), (self.y, self.y_cut))):
-                    transform = make_transform(window.state.recipe["transforms"][combo.currentData()])
+                    ch = combo.currentData()
+                    spec = window.state.recipe["transforms"].get(ch) or default_transform(
+                        window.state.prepared.sample, ch
+                    )
+                    transform = make_transform(spec)
                     value = (
                         spin.value()
                         if transform is None
@@ -271,3 +277,95 @@ class ComparisonDialog(W.QDialog):
         except (ValueError, KeyError, OSError) as error:
             self.note.setText(f"Comparison unavailable: {error}")
         self.canvas.draw_idle()
+
+
+class ImportTemplateDialog(W.QDialog):
+    """Preview and import compatible gates from a previous recipe as unreviewed drafts."""
+
+    def __init__(self, window, source_path):
+        super().__init__(window)
+        from .engine import load_recipe
+        from .templates import import_gate_template
+
+        self.window = window
+        self.source_path = source_path
+        self.source_recipe = load_recipe(source_path)
+        self._import_fn = import_gate_template
+        self.candidate = None
+        self.report = None
+        self.setWindowTitle("Import gates from recipe")
+        self.resize(620, 420)
+        layout = W.QVBoxLayout(self)
+        layout.addWidget(label("Import gate template", "title"))
+        layout.addWidget(
+            label(
+                f"Source: {source_path} · All imported gates start as Draft (reviewed: false) and replace current gates.",
+                "muted",
+            )
+        )
+        self.include_comp = W.QCheckBox("Also import compensation setting from source recipe")
+        self.include_comp.toggled.connect(self.refresh_preview)
+        layout.addWidget(self.include_comp)
+        self.table = W.QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Population", "Status", "Details"])
+        self.table.setEditTriggers(W.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(W.QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        layout.addWidget(self.table, 1)
+        self.status = label("", "muted")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        actions = W.QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(button("Cancel", self.reject))
+        self.apply_button = button("Import gates as Draft", self.apply, True)
+        actions.addWidget(self.apply_button)
+        layout.addLayout(actions)
+        self.refresh_preview()
+
+    def refresh_preview(self):
+        self.table.setRowCount(0)
+        try:
+            self.candidate, self.report = self._import_fn(
+                self.window.state.recipe,
+                self.source_recipe,
+                self.window.state.prepared.sample,
+                include_compensation=self.include_comp.isChecked(),
+            )
+        except (ValueError, KeyError, TypeError) as error:
+            self.candidate = None
+            self.report = None
+            self.apply_button.setEnabled(False)
+            self.status.setText(f"Cannot import: {error}")
+            return
+        gates_by_name = {g["name"]: g for g in self.source_recipe["gates"]}
+        rows = [
+            (name, "Will import (Draft)", ", ".join(gates_by_name[name]["channels"]))
+            for name in self.report["imported"]
+        ] + [(name, "Skipped", reason) for name, reason in self.report["skipped"]]
+        self.table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            for col, text in enumerate(row):
+                self.table.setItem(i, col, W.QTableWidgetItem(text))
+        self.apply_button.setEnabled(True)
+        self.apply_button.setText(f"Import {len(self.report['imported'])} gate(s) as Draft")
+        skipped_n = len(self.report["skipped"])
+        note = f"{len(self.report['imported'])} compatible gate(s) ready to import (all marked Draft)."
+        if skipped_n:
+            note += f" {skipped_n} skipped due to missing detectors or parents."
+        note += " Undo restores your previous gates."
+        self.status.setText(note)
+
+    def apply(self):
+        if self.candidate is None:
+            return
+        try:
+            self.window.flush_bounds()
+            self.window.state.apply(self.candidate, reprepare=True, label="import gate template")
+            self.window.rebuild(self.candidate["gates"][0]["name"])
+            self.window.message.setText(
+                f"Imported {len(self.report['imported'])} draft gate(s) · Undo is available."
+            )
+            self.accept()
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            self.status.setText(f"Not imported: {error}")

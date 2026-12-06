@@ -6,7 +6,8 @@ import html
 from PySide6 import QtCore
 from PySide6 import QtWidgets as W
 
-from .channel_names import channel_label
+from .channel_names import available_detectors, channel_label
+from .desktop import set_badge_state
 
 
 class WorkspaceTools:
@@ -34,23 +35,27 @@ class WorkspaceTools:
             )
             self.sample_choice.setItemText(i, text)
         menu = W.QMenu(self)
-        menu.addAction(
-            "Drawing instructions", lambda: W.QMessageBox.information(self, "Drawing", self.help.text())
-        )
-        menu.addAction("Return to gating axes", self.gating_axes)
+        menu.addAction("Explore scatterplot…", self.scatter_dialog)
+        menu.addAction("Ratio gate…", self.ratio_dialog)
         menu.addAction("Quadrants…", self.quadrant_dialog)
+        menu.addSeparator()
         menu.addAction("Compare with control…", self.compare_control)
         menu.addAction("Highlight population on parent…", self.backgate)
         menu.addAction("Browse and review samples…", self.sample_browser)
+        menu.addAction("Return to gating axes", self.gating_axes)
         menu.addSeparator()
         menu.addAction("Save checkpoint…", self.save_checkpoint)
         menu.addAction("Restore checkpoint…", self.restore_checkpoint)
         menu.addAction("Recover unsaved changes…", self.recover_changes)
         menu.addAction("Discard recovery copy…", self.discard_recovery)
+        menu.addSeparator()
+        menu.addAction(
+            "Drawing instructions", lambda: W.QMessageBox.information(self, "Drawing", self.help.text())
+        )
         # Replace the compact help button with one small, labeled tools menu.
         self.gate_help_button.clicked.disconnect()
         self.gate_help_button.setText("Tools")
-        self.gate_help_button.setFixedWidth(80)
+        self.gate_help_button.setFixedWidth(74)
         self.gate_help_button.setMenu(menu)
         self.gate_help_button.setAccessibleName("Population tools")
         self.analysis_menu.addMenu(menu).setText("Population tools")
@@ -70,33 +75,44 @@ class WorkspaceTools:
         lineage = [gate]
         while lineage[-1]["parent"] != "root":
             lineage.append(self.state.gate(lineage[-1]["parent"]))
-        links = [
-            f'<a href="{self.names.index(g["name"])}">{html.escape(self.population_title(g["name"]))}</a>'
-            if g["name"] in self.names
-            else html.escape(self.population_title(g["name"]))
-            for g in reversed(lineage)
-        ]
-        self.breadcrumbs.setText("All events › " + " › ".join(links))
+        ordered = list(reversed(lineage))
+        links = []
+        for i, g in enumerate(ordered):
+            text = html.escape(self.population_title(g["name"]))
+            is_last = i == len(ordered) - 1
+            style = (
+                "color:#922038; font-weight:600; text-decoration:none;"
+                if is_last
+                else "color:#6f5d5a; text-decoration:none;"
+            )
+            if g["name"] in self.names:
+                links.append(f'<a href="{self.names.index(g["name"])}" style="{style}">{text}</a>')
+            else:
+                links.append(f'<span style="{style}">{text}</span>')
+        sep = '<span style="color:#b8aaab;"> › </span>'
+        self.breadcrumbs.setText(f'<span style="color:#6f5d5a;">All events</span>{sep}' + sep.join(links))
         self.update_scope_badge()
         self.ax.xaxis.label.set_picker(8)
         self.ax.yaxis.label.set_picker(8)
         gate = self.state.gate(self.active_name)
         if gate:
-            self.ax.xaxis.label.set_text(self.ax.xaxis.label.get_text() + " (change)")
+            self.ax.xaxis.label.set_text(self.ax.xaxis.label.get_text() + " ›")
             if len(self.display_channels(gate)) == 2:
-                self.ax.yaxis.label.set_text(self.ax.yaxis.label.get_text() + " (change)")
+                self.ax.yaxis.label.set_text(self.ax.yaxis.label.get_text() + " ›")
 
     def update_scope_badge(self):
         gate = self.state.gate(self.active_name)
-        status = (
-            "Not drawn"
-            if self.state.draft(self.active_name)
-            else "Reviewed"
-            if gate and gate.get("reviewed")
-            else "Draft"
-        )
+        exceptions = self.state.recipe.get("sample_overrides", {}).get(self.record["sample_id"], {})
+        is_exception = bool(gate and gate["name"] in exceptions)
+        if self.state.draft(self.active_name):
+            status, badge_state = "Not drawn", "draft"
+        elif gate and gate.get("reviewed"):
+            status, badge_state = "✓ Reviewed", "exception" if is_exception else "reviewed"
+        else:
+            status, badge_state = "Draft", "exception" if is_exception else "draft"
         scope = "this sample" if self.state.sample_scope else f"{len(self.records)} samples"
-        self.scope_badge.setText(f"{status} · Editing {scope}")
+        self.scope_badge.setText(f"{status} · {scope}")
+        set_badge_state(self.scope_badge, badge_state)
 
     def axis_picked(self, event):
         if event.artist not in (self.ax.xaxis.label, self.ax.yaxis.label):
@@ -109,7 +125,7 @@ class WorkspaceTools:
         index = 0 if event.artist is self.ax.xaxis.label else 1
         if index >= len(channels):
             return
-        detectors = list(self.state.recipe["transforms"])
+        detectors = available_detectors(self.state.prepared.sample, self.state.recipe)
         labels = [channel_label(self.state.prepared.sample, c) for c in detectors]
         choice, ok = W.QInputDialog.getItem(
             self,
@@ -121,10 +137,23 @@ class WorkspaceTools:
         )
         if not ok:
             return
-        channels[index] = detectors[labels.index(choice)]
+        selected = detectors[labels.index(choice)]
+        if index == 1 and gate["kind"] == "range" and gate["name"] not in self.view_channels:
+            if selected == gate["channels"][0]:
+                self.message.setText("Choose a Y display detector distinct from the gate detector.")
+                return
+            if selected not in self.state.recipe["transforms"]:
+                self.state.ensure_transforms([selected])
+            if self.range_y.findData(selected) < 0:
+                self.range_y.addItem(channel_label(self.state.prepared.sample, selected), selected)
+            self.range_y.setCurrentIndex(self.range_y.findData(selected))
+            return
+        channels[index] = selected
         if len(set(channels)) != len(channels):
             self.message.setText("Choose distinct display detectors.")
             return
+        if selected not in self.state.recipe["transforms"]:
+            self.state.ensure_transforms([selected])
         self.view_channels[self.active_name] = channels
         self.redraw()
 

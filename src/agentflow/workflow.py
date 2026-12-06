@@ -125,7 +125,47 @@ def add_reporter(recipe, sample_path, role, channel, confirmed=False):
     return recipe
 
 
-def scaffold(sample_path, output, roles=None, example=False, compensation="fcs", matrix_path=None):
+def add_marker(recipe, sample_path, name, channel, confirmed=False):
+    """Map any custom fluorescence marker name to an acquired detector as a draft range gate."""
+    recipe = copy.deepcopy(recipe)
+    name = name.strip()
+    if not name or name == "root":
+        raise ValueError("Marker name must be nonempty and not 'root'")
+    if name in ROLES:
+        return add_reporter(recipe, sample_path, name, channel, confirmed=confirmed)
+    sample = sample_path if isinstance(sample_path, fk.Sample) else fk.Sample(str(sample_path))
+    if channel not in sample.pnn_labels:
+        raise ValueError(f"Detector not found in sample: {channel}")
+    if channel not in [sample.pnn_labels[i] for i in sample.fluoro_indices]:
+        raise ValueError("Choose a fluorescence detector for a marker gate")
+    if any(g["name"] == name for g in recipe["gates"]):
+        raise ValueError(f"Population already exists: {name}")
+    recipe["transforms"].setdefault(channel, default_transform(sample, channel))
+    recipe.setdefault("channel_roles", {})[name] = {"detector": channel, "confirmed": confirmed}
+    names = [g["name"] for g in recipe["gates"]]
+    parent = "live" if "live" in names else ("singlets" if "singlets" in names else "cells" if "cells" in names else "root")
+    prepared = prepare(sample, recipe)
+    data = prepared.transformed.loc[evaluate(prepared, recipe)[parent], channel].to_numpy()
+    if not len(data):
+        raise ValueError("Parent has no events; adjust parent gates first")
+    threshold = float(np.quantile(data, 0.8))
+    recipe["gates"].append(
+        {
+            "name": name,
+            "parent": parent,
+            "kind": "range",
+            "channels": [channel],
+            "bounds": [threshold, None],
+            "reviewed": False,
+            "label": name,
+            "note": "Draft 80th-percentile threshold; use biological controls to review.",
+        }
+    )
+    validate(recipe)
+    return recipe
+
+
+def scaffold(sample_path, output, roles=None, example=False, compensation="fcs", matrix_path=None, markers=None):
     out = Path(output)
     if out.exists():
         raise ValueError("Example/workflow folder already exists")
@@ -198,17 +238,23 @@ def scaffold(sample_path, output, roles=None, example=False, compensation="fcs",
                 "reason": "No usable FSC-H data; explicit alternative strategy needed.",
             }
         )
-    for role in ROLES:
-        recipe["pending_gates"].append(
-            {
-                "name": role,
-                "label": TITLES[role],
-                "reason": "Detector/dye identity not provided. A missing detector cannot be gated.",
-            }
-        )
+    if not markers:
+        for role in ROLES:
+            recipe["pending_gates"].append(
+                {
+                    "name": role,
+                    "label": TITLES[role],
+                    "reason": "Detector/dye identity not provided. A missing detector cannot be gated.",
+                }
+            )
     for role, channel in (roles or {}).items():
         if channel:
             recipe = add_reporter(recipe, sample, role, channel, confirmed=not example)
+    # Apply 'live' first if supplied in custom markers so downstream markers attach under 'live'.
+    ordered_markers = sorted((markers or {}).items(), key=lambda kv: kv[0] != "live")
+    for marker_name, channel in ordered_markers:
+        if channel:
+            recipe = add_marker(recipe, sample, marker_name, channel, confirmed=not example)
     out.mkdir(parents=True)
     save_recipe(out / "recipe.json", recipe)
     with (out / "samples.csv").open("w", newline="") as handle:

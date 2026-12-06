@@ -11,9 +11,11 @@ class PopulationTree(W.QTreeWidget):
         super().__init__()
         self.rows = []
         self.setHeaderHidden(True)
-        self.setIndentation(12)
+        self.setIndentation(14)
         self.setAnimated(False)
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        self.setTextElideMode(QtCore.Qt.TextElideMode.ElideRight)
         self.setAccessibleName("Population hierarchy")
         self.currentItemChanged.connect(self._changed)
 

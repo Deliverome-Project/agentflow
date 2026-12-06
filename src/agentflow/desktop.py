@@ -47,12 +47,27 @@ def label(text="", style=None):
     return result
 
 
-def button(text, callback, primary=False):
+def button(text, callback, primary=False, style=None):
     result = W.QPushButton(text.replace("&", "&&"))
     result.clicked.connect(callback)
-    if primary:
+    if style:
+        result.setObjectName(style)
+    elif primary:
         result.setObjectName("primary")
     return result
+
+
+def vdivider():
+    line = W.QFrame(objectName="divider")
+    line.setFrameShape(W.QFrame.Shape.VLine)
+    return line
+
+
+def set_badge_state(widget, state):
+    if widget.property("state") != state:
+        widget.setProperty("state", state)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
 
 
 class ActivePageStack(W.QWidget):
@@ -99,56 +114,80 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         self.discarding = False
         self.setWindowTitle("Agentflow · Gate review")
         self.resize(1260, 840)
-        self.setMinimumSize(980, 700)
+        self.setMinimumSize(980, 620)
         self.setStyleSheet(desktop_style())
         root = W.QWidget(objectName="root")
         self.setCentralWidget(root)
         layout = W.QVBoxLayout(root)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
         self.root_layout = layout
-        header = W.QHBoxLayout()
+        self.header_widget = W.QWidget()
+        header = W.QHBoxLayout(self.header_widget)
+        header.setContentsMargins(2, 0, 2, 0)
         header.addWidget(label("agentflow", "brand"))
-        header.addSpacing(18)
+        header.addSpacing(12)
         header.addWidget(label("EXPERIMENT WORKSPACE", "eyebrow"))
         header.addStretch()
+        self.example_badge = None
         if recipe.get("experiment", {}).get("is_example"):
-            header.addWidget(label("DUMMY / EXAMPLE", "badge"))
-        layout.addLayout(header)
+            self.example_badge = label("DUMMY / EXAMPLE", "badge")
+            header.addWidget(self.example_badge)
+        layout.addWidget(self.header_widget)
         body = W.QHBoxLayout()
-        body.setSpacing(12)
+        body.setSpacing(10)
         self.body_layout = body
         layout.addLayout(body, 1)
         sidebar = W.QVBoxLayout()
+        sidebar.setSpacing(6)
         side = W.QWidget(objectName="sidebar")
-        side.setFixedWidth(185)
+        side.setFixedWidth(218)
         side.setLayout(sidebar)
-        sidebar.setContentsMargins(9, 12, 9, 9)
-        sidebar.addWidget(label("POPULATIONS", "eyebrow"))
+        self.sidebar_widget = side
+        sidebar.setContentsMargins(10, 10, 10, 10)
+        pop_head = W.QHBoxLayout()
+        pop_head.setContentsMargins(2, 0, 0, 0)
+        pop_head.addWidget(label("POPULATIONS", "eyebrow"))
+        pop_head.addStretch()
+        self.review_all_button = button("Review all", self.review_all, style="subtle")
+        self.review_all_button.setToolTip("Mark all gates in the current scope as reviewed (undoable)")
+        pop_head.addWidget(self.review_all_button)
+        sidebar.addLayout(pop_head)
         self.progress = label("", "muted")
+        self.progress.setContentsMargins(2, 0, 0, 0)
         sidebar.addWidget(self.progress)
         self.gates = PopulationTree()
         self.gates.currentRowChanged.connect(self.change_row)
         sidebar.addWidget(self.gates, 1)
-        sidebar.addWidget(button("Rename population…", self.rename_population))
-        sidebar.addWidget(label("SAMPLE", "eyebrow"))
+        self.sample_section = W.QWidget()
+        sample_box = W.QVBoxLayout(self.sample_section)
+        sample_box.setContentsMargins(2, 4, 2, 2)
+        sample_box.setSpacing(2)
+        sample_box.addWidget(label("SAMPLE", "eyebrow"))
         sample_name = label(str(prepared.sample.id), "muted")
         self.sample_label = sample_name
         sample_name.setWordWrap(True)
-        sidebar.addWidget(sample_name)
+        sample_box.addWidget(sample_name)
         self.event_label = label(f"{prepared.sample.event_count:,} acquired events", "muted")
-        sidebar.addWidget(self.event_label)
-        sidebar.addSpacing(12)
-        sidebar.addWidget(label("COMPENSATION", "eyebrow"))
+        sample_box.addWidget(self.event_label)
+        sidebar.addWidget(self.sample_section)
         self.compensation_label = label("", "muted")
         self.compensation_label.setWordWrap(True)
-        sidebar.addWidget(self.compensation_label)
-        sidebar.addWidget(button("View / change matrix…", self.matrix_dialog))
+        self.compensation_label.hide()
+        comp_menu = W.QMenu(self)
+        comp_menu.addAction("View / import matrix…", self.matrix_dialog)
         if hasattr(self, "compensation_wizard"):
-            sidebar.addWidget(button("Set up compensation…", self.compensation_wizard))
+            comp_menu.addAction("Calculate from controls…", self.compensation_wizard)
+        if hasattr(self, "compensation_matrix_dialog"):
+            comp_menu.addAction("Check compensation (N×N)…", self.compensation_matrix_dialog)
+        self.comp_menu = comp_menu
+        self.comp_button = W.QPushButton("Compensation")
+        self.comp_button.setMenu(comp_menu)
+        self.comp_button.setToolTip("Inspect, import, calculate, or check compensation")
+        sidebar.addWidget(self.comp_button)
         body.addWidget(side)
         main = W.QVBoxLayout()
-        main.setSpacing(6)
+        main.setSpacing(5)
         main.setContentsMargins(0, 0, 0, 0)
         self.main_layout = main
         main_widget = W.QWidget(objectName="analysis_panel")
@@ -162,7 +201,7 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         main_host = W.QWidget()
         self.main_host_layout = W.QVBoxLayout(main_host)
         self.main_host_layout.setContentsMargins(0, 0, 0, 0)
-        self.main_host_layout.setSpacing(6)
+        self.main_host_layout.setSpacing(4)
         self.main_host_layout.addWidget(main_scroll, 1)
         self.main_scroll = main_host
         main_host.setMinimumWidth(360)
@@ -170,29 +209,48 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         self.title = label("", "title")
         self.subtitle = label("", "muted")
         self.subtitle.setWordWrap(True)
-        main.addWidget(self.title)
+        self.subtitle.setStyleSheet("font-size: 11px;")
+        self.subtitle.setContentsMargins(2, 0, 2, 0)
+        self.heading_layout = W.QHBoxLayout()
+        self.heading_layout.setSpacing(8)
+        self.heading_layout.setContentsMargins(2, 0, 2, 0)
+        self.heading_layout.addWidget(self.title, 1)
+        main.addLayout(self.heading_layout)
         main.addWidget(self.subtitle)
         self.stack = ActivePageStack()
-        self.stack.setMinimumHeight(380)
+        self.stack.setMinimumHeight(340)
         self.stack.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Ignored)
         main.addWidget(self.stack, 1)
         plot_card = W.QFrame(objectName="card")
         card_layout = W.QVBoxLayout(plot_card)
-        card_layout.setContentsMargins(12, 12, 12, 6)
+        card_layout.setContentsMargins(10, 8, 10, 6)
+        card_layout.setSpacing(5)
+        self.plot_card_layout = card_layout
         tools = W.QHBoxLayout()
+        tools.setSpacing(5)
+        self.card_tools_layout = tools
         self.edit_button = button("Edit gate", self.edit_mode)
         self.pan_button = button("Pan", self.pan_mode)
         self.zoom_button = button("Zoom", self.zoom_mode)
         for item in (self.edit_button, self.pan_button, self.zoom_button):
             item.setCheckable(True)
             tools.addWidget(item)
-        tools.addWidget(button("Fit view", self.fit_view))
+        tools.addWidget(button("Fit", self.fit_view))
         tools.addStretch()
+        self.gate_help_button = button("?", lambda: W.QMessageBox.information(
+            self, "Gate editing help", self.help.text()
+        ))
+        self.gate_help_button.setAccessibleName("Gate editing help")
+        self.gate_help_button.setToolTip("Show drawing instructions")
+        self.gate_help_button.setFixedWidth(28)
+        tools.addWidget(self.gate_help_button)
         self.review_badge = label("", "badge")
         tools.addWidget(self.review_badge)
         card_layout.addLayout(tools)
         drawing_tools = W.QHBoxLayout()
-        drawing_tools.addWidget(label("Gate type"))
+        drawing_tools.setSpacing(5)
+        self.drawing_tools_layout = drawing_tools
+        drawing_tools.addWidget(label("Gate", "muted"))
         self.gate_type = W.QComboBox(objectName="active_gate_type")
         self.gate_type.addItems(["rectangle", "polygon", "range"])
         self.gate_type.setToolTip(
@@ -208,26 +266,19 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         self.redraw_gate_button = button("Redraw", self.redraw_gate)
         self.redraw_gate_button.setToolTip("Draw a replacement; the saved boundary stays until you finish")
         drawing_tools.addWidget(self.redraw_gate_button)
-        self.gate_help_button = button("?", lambda: W.QMessageBox.information(
-            self, "Gate editing help", self.help.text()
-        ))
-        self.gate_help_button.setAccessibleName("Gate editing help")
-        self.gate_help_button.setToolTip("Show drawing instructions")
-        self.gate_help_button.setFixedWidth(28)
-        drawing_tools.addWidget(self.gate_help_button)
         drawing_tools.addStretch()
         card_layout.addLayout(drawing_tools)
         self.figure = Figure(figsize=(8, 5), facecolor="white", layout="constrained")
         self.canvas = FigureCanvasQTAgg(self.figure)
         self.ax = self.figure.add_subplot(111)
-        self.canvas.setMinimumHeight(260)
+        self.canvas.setMinimumHeight(240)
         self.canvas.setSizePolicy(W.QSizePolicy.Expanding, W.QSizePolicy.Ignored)
         self.toolbar = NavigationToolbar2QT(self.canvas, self)
         self.toolbar.hide()
         card_layout.addWidget(self.canvas, 1)
         self.help = label("", "muted")
         self.help.setWordWrap(True)
-        self.help.setMinimumHeight(44)
+        self.help.setStyleSheet("font-size: 11px;")
         card_layout.addWidget(self.help)
         self.stack.addWidget(plot_card)
         pending = W.QFrame(objectName="card")
@@ -254,7 +305,8 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         self.bounds_widget = W.QWidget()
         bounds_layout = W.QHBoxLayout(self.bounds_widget)
         bounds_layout.setContentsMargins(0, 0, 0, 0)
-        bounds_layout.addWidget(label("Keep events"))
+        bounds_layout.setSpacing(6)
+        bounds_layout.addWidget(label("Keep events", "muted"))
         self.range_mode = W.QComboBox()
         self.range_mode.addItems(["Above threshold", "Below threshold", "Between bounds"])
         self.range_mode.currentIndexChanged.connect(self.change_range_mode)
@@ -270,25 +322,34 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         bounds_layout.addWidget(button("Apply", self.apply_bounds))
         main.addWidget(self.bounds_widget)
         stats = W.QHBoxLayout()
+        stats.setSpacing(8)
+        self.stats_layout = stats
         self.count = label("", "metric")
         self.percent = label("", "muted")
-        metrics = W.QVBoxLayout()
-        metrics.setSpacing(1)
+        metrics = W.QHBoxLayout()
+        metrics.setSpacing(8)
         metrics.addWidget(self.count)
-        metrics.addWidget(self.percent)
+        metrics.addWidget(self.percent, 1)
         self.percent.setWordWrap(True)
         stats.addLayout(metrics, 1)
-        stats.addStretch()
+        self.unreviewed_pill = button("", self._jump_unreviewed, style="review_warn")
+        self.unreviewed_pill.setToolTip("Jump to the next unreviewed population")
+        self.unreviewed_pill.hide()
+        stats.addWidget(self.unreviewed_pill)
         self.review_button = button("Mark reviewed →", self.review_next)
+        self.review_button.setToolTip("Mark this population reviewed and move to the next (shortcut: R)")
         stats.addWidget(self.review_button)
         self.stats_panel = W.QWidget()
         self.stats_panel.setLayout(stats)
-        stats.setContentsMargins(4, 4, 4, 4)
+        stats.setContentsMargins(4, 2, 4, 2)
         self.main_host_layout.addWidget(self.stats_panel)
         self.note = label("", "muted")
         self.note.setWordWrap(True)
+        self.note.hide()
         main.addWidget(self.note)
         footer = W.QHBoxLayout()
+        footer.setSpacing(6)
+        self.footer_layout = footer
         self.undo_button = button("Undo", lambda: self.travel(False))
         self.redo_button = button("Redo", lambda: self.travel(True))
         footer.addWidget(self.undo_button)
@@ -297,7 +358,13 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         self.message.setWordWrap(True)
         footer.addWidget(self.message, 1)
         footer.addWidget(button("Cancel", self.close))
-        self.save_button = button("Save & close", self.save, True)
+        self.save_keep_button = button(
+            "Save",
+            lambda: self.save_changes(close=False) if hasattr(self, "save_changes") else self.save(),
+        )
+        self.save_keep_button.setToolTip("Save without closing (Ctrl+S / ⌘S)")
+        footer.addWidget(self.save_keep_button)
+        self.save_button = button("Save & close", self.save_interactive, True)
         footer.addWidget(self.save_button)
         layout.addLayout(footer)
         for key, callback in [
@@ -385,14 +452,15 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
             self.show_draft(name)
             return
         editable = bool(gate and gate["kind"] in {"rectangle", "polygon", "range"})
-        self.gate_type.setEnabled(editable)
+        is_split = bool(gate and gate.get("split_group"))
+        self.gate_type.setEnabled(editable and not is_split)
         self.gate_type.setPlaceholderText(gate["kind"] if gate else "Not assigned")
         self.gate_type.setCurrentIndex(
             self.gate_type.findText(gate["kind"]) if editable else -1
         )
         self.add_point_button.setChecked(False)
         self.add_point_button.setEnabled(bool(gate and gate["kind"] == "polygon"))
-        self.redraw_gate_button.setEnabled(editable)
+        self.redraw_gate_button.setEnabled(editable and not is_split)
         mapping = self.state.recipe.get("channel_roles", {}).get(name)
         uncertain = mapping is not None and not mapping.get("confirmed", False)
         self.title.setText(
@@ -501,6 +569,7 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
             self.ax.autoscale_view()
             self.range_mode.blockSignals(True)
             self.range_mode.setCurrentIndex(0 if high is None else 1 if low is None else 2)
+            self.range_mode.setEnabled(not bool(gate.get("split_group")))
             self.range_mode.blockSignals(False)
             self.lower.setText("" if low is None else f"{low:.8g}")
             self.upper.setText("" if high is None else f"{high:.8g}")
@@ -545,19 +614,27 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
         counts = self.state.counts()
         for i, name in enumerate(self.names):
             gate = self.state.gate(name)
-            suffix = "Not drawn" if self.state.draft(name) else "Not assigned" if gate is None else ("Reviewed" if gate.get("reviewed") else "Draft")
-            count = "" if gate is None else f"  ·  {counts[name]:,}"
+            is_draft = bool(self.state.draft(name))
+            reviewed = bool(gate and gate.get("reviewed"))
+            glyph = "◌" if is_draft or gate is None else ("✓" if reviewed else "○")
+            suffix = "Not drawn" if is_draft else "Not assigned" if gate is None else ("Reviewed" if reviewed else "Draft")
             exception = name in self.state.recipe.get("sample_overrides", {}).get(self.state.sample_id, {})
             ownership = "Exception" if exception else "Shared"
-            detail = f"{suffix}{count}"
-            if gate and exception:
-                detail += f" · {ownership}"
-            tooltip = f"{name} · {detail}"
             if gate:
                 parent_count = counts[gate["parent"]]
-                percent = f"{100 * counts[name] / parent_count:.2f}%" if parent_count else "Not available"
-                tooltip += f"\nParent: {gate['parent']} · {percent} of parent\nDetectors: {', '.join(gate['channels'])}"
-            self.gates.set_population_text(i, self.population_title(name), detail, tooltip)
+                pct = f"{100 * counts[name] / parent_count:.1f}%" if parent_count else "—"
+                detail = f"{pct} · {counts[name]:,}"
+                if exception:
+                    detail += " · Exc"
+                tooltip = (
+                    f"{name} · {suffix} · {counts[name]:,} ({ownership})\n"
+                    f"Parent: {gate['parent']} · {pct} of parent\n"
+                    f"Detectors: {', '.join(gate['channels'])}"
+                )
+            else:
+                detail = suffix
+                tooltip = f"{name} · {suffix}"
+            self.gates.set_population_text(i, f"{glyph} {self.population_title(name)}", detail, tooltip)
         self.gates.doItemsLayout()
         if self.gates.currentItem():
             self.gates.scrollToItem(self.gates.currentItem())
@@ -566,20 +643,35 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
             count, parent = counts[gate["name"]], counts[gate["parent"]]
             self.count.setText(f"{count:,}")
             self.percent.setText(
-                f"events kept  ·  {100 * count / parent:.2f}% of {parent:,} parent events"
+                f"events  ·  {100 * count / parent:.2f}% of {parent:,} parent"
                 if parent
-                else "events kept  ·  parent is empty"
+                else "events  ·  parent is empty"
             )
-            self.review_badge.setText("Reviewed" if gate.get("reviewed") else "Draft gate")
-        reviewed = sum(bool(g.get("reviewed")) for g in self.state.active_recipe["gates"])
-        self.progress.setText(f"{reviewed} of {len(self.state.recipe['gates'])} gates reviewed")
+            self.review_badge.setText("✓ Reviewed" if gate.get("reviewed") else "Draft gate")
+            set_badge_state(self.review_badge, "reviewed" if gate.get("reviewed") else "draft")
+        else:
+            set_badge_state(self.review_badge, "draft")
+        total_gates = len(self.state.recipe["gates"])
+        reviewed_count = sum(bool(g.get("reviewed")) for g in self.state.active_recipe["gates"])
+        remaining = total_gates - reviewed_count
+        self.progress.setText(f"{reviewed_count} of {total_gates} reviewed")
+        self.review_all_button.setEnabled(remaining > 0)
+        if remaining > 0:
+            self.unreviewed_pill.setText(f"{remaining} unreviewed")
+            self.unreviewed_pill.show()
+        else:
+            self.unreviewed_pill.hide()
         spec = self.state.recipe["compensation"]
         mode = spec["mode"]
         matrix = self.state.prepared.matrix
         text = {"none": "Uncompensated", "fcs": "From sample", "matrix": "Imported matrix"}[mode]
+        short = {"none": "Comp: None", "fcs": "Comp: FCS", "matrix": "Comp: Matrix"}[mode]
         if matrix is not None and np.allclose(matrix.matrix, np.eye(len(matrix.detectors))):
             text += "\nIdentity matrix · no correction"
+            short += " (identity)"
         self.compensation_label.setText(text)
+        self.comp_button.setText(short)
+        self.comp_button.setToolTip(text + "\nClick to view, import, calculate, or check compensation.")
         self.undo_button.setToolTip("Undo " + (self.state.history_labels[-1] if self.state.history_labels else ""))
         self.undo_button.setText("Undo " + self.state.history_labels[-1] if self.state.history_labels else "Undo")
         self.redo_button.setToolTip("Redo " + (self.state.future_labels[-1] if self.state.future_labels else ""))
@@ -795,6 +887,14 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
 
         self.perform(review)
 
+    def review_all(self):
+        def mark_all():
+            self.flush_bounds()
+            self.state.review_all()
+
+        self.perform(mark_all, redraw=False)
+        self.message.setText("All populations in this scope marked reviewed · Undo is available.")
+
     def edit_mode(self):
         if self.toolbar.mode == "pan/zoom":
             self.toolbar.pan()
@@ -870,6 +970,38 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
             )
         layout.addWidget(button("Done", dialog.accept))
         dialog.exec()
+
+    def _jump_unreviewed(self):
+        if hasattr(self, "next_draft"):
+            self.next_draft()
+            return
+        for i, name in enumerate(self.names):
+            gate = self.state.gate(name)
+            if gate is None or not gate.get("reviewed"):
+                self.gates.setCurrentRow(i)
+                return
+
+    def save_interactive(self):
+        """Prompt before closing if any gates remain unreviewed (Draft)."""
+        unreviewed = [g["name"] for g in self.state.active_recipe["gates"] if not g.get("reviewed")]
+        if unreviewed and not self.state.recipe.get("draft_gates"):
+            box = W.QMessageBox(self)
+            box.setWindowTitle("Unreviewed populations")
+            box.setText(f"{len(unreviewed)} population(s) are still marked Draft (unreviewed).")
+            box.setInformativeText(
+                "Unreviewed: " + ", ".join(unreviewed) + "\n\nMark them reviewed now, or save as Draft?"
+            )
+            review_save = box.addButton("Mark all reviewed && save", W.QMessageBox.ButtonRole.AcceptRole)
+            save_draft = box.addButton("Save as draft", W.QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(W.QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(review_save)
+            box.exec()
+            clicked = box.clickedButton()
+            if clicked is review_save:
+                self.review_all()
+            elif clicked is not save_draft:
+                return
+        self.save()
 
     def save(self):
         # Commit a typed threshold even if focus has not left the input field.

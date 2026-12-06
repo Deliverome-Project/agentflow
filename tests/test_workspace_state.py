@@ -201,3 +201,140 @@ def test_parent_deletion_includes_unfinished_children_in_confirmation(state):
     assert state.gate("other") and not state.draft("new")
     state.travel()
     assert state.gate("cells") and state.draft("new")
+
+
+def test_linked_split_conservation_sample_overrides_retransform_and_delete(state):
+    from agentflow.transform_edit import retransform
+
+    state.split_range("ALFA", "cells", "X", 0.0)
+    assert state.recipe["version"] == 2
+    masks = state.masks()
+    neg, pos, parent = masks["ALFA-"], masks["ALFA+"], masks["cells"]
+    # Exact boundary at X=0.0 belongs to ALFA+ (>= 0.0); ALFA- gets X < 0.0.
+    assert int(neg.sum()) == 3
+    assert int(pos.sum()) == 6
+    assert not (neg & pos).any()
+    np.testing.assert_array_equal(neg | pos, parent)
+
+    # Moving one half via geometry() moves both atomically and preserves conservation.
+    state.geometry("ALFA+", "bounds", [1.0, None])
+    assert state.gate("ALFA-")["bounds"] == [None, 1.0]
+    assert state.gate("ALFA+")["bounds"] == [1.0, None]
+    assert state.counts()["ALFA-"] == 6 and state.counts()["ALFA+"] == 3
+
+    # Reject partial/two-sided edit or single-half conversion.
+    with pytest.raises(ValueError, match="shared threshold"):
+        state.geometry("ALFA+", "bounds", [0.0, 1.0])
+    with pytest.raises(ValueError, match="shared threshold"):
+        state.change_gate_type("ALFA+", "rectangle")
+
+    # Transform migration preserves exact membership and linked invariant.
+    migrated, names = retransform(state.recipe, "X", {"kind": "asinh", "cofactor": 0.5})
+    assert {"ALFA-", "ALFA+"} <= set(names)
+    migrated_masks = evaluate(prepare(state.prepared.sample, migrated), migrated)
+    assert int(migrated_masks["ALFA-"].sum()) == 6
+    assert int(migrated_masks["ALFA+"].sum()) == 3
+    assert not (migrated_masks["ALFA-"] & migrated_masks["ALFA+"]).any()
+
+    # Sample-specific override moves both halves together and resets cleanly.
+    state.sample_scope, state.sample_id = True, "synthetic"
+    state.geometry("ALFA-", "bounds", [None, 0.0])
+    assert state.counts()["ALFA-"] == 3 and state.counts()["ALFA+"] == 6
+    assert set(state.recipe["sample_overrides"]["synthetic"]) == {"ALFA-", "ALFA+"}
+    state.save()
+    validate(load_recipe(state.path))
+    state.reset_override("ALFA+")
+    assert all("bounds" not in v for v in state.recipe["sample_overrides"]["synthetic"].values())
+    assert not state.gate("ALFA+")["reviewed"]
+    assert state.counts()["ALFA-"] == 6
+
+    # Deleting one half deletes both together, undo restores both.
+    state.sample_scope = False
+    state.delete_population("ALFA-")
+    assert state.gate("ALFA-") is None and state.gate("ALFA+") is None
+    state.travel()
+    assert state.gate("ALFA-") is not None and state.gate("ALFA+") is not None
+
+
+def test_import_gate_template_skips_missing_channels_and_resets_reviews(state, tmp_path):
+    import json
+
+    import flowio
+
+    from agentflow.cli import main
+    from agentflow.templates import import_gate_template
+
+    source = {
+        "version": 2,
+        "compensation": {"mode": "none"},
+        "transforms": {
+            "X": {"kind": "linear"},
+            "Y": {"kind": "linear"},
+            "Z": {"kind": "asinh", "cofactor": 150.0},
+        },
+        "gates": [
+            {
+                "name": "cells",
+                "parent": "root",
+                "kind": "rectangle",
+                "channels": ["X", "Y"],
+                "bounds": [-2.0, 2.0, -2.0, 2.0],
+                "reviewed": True,
+            },
+            {
+                "name": "ALFA-",
+                "parent": "cells",
+                "kind": "range",
+                "channels": ["X"],
+                "bounds": [None, 0.0],
+                "split_group": "ALFA",
+                "reviewed": True,
+            },
+            {
+                "name": "ALFA+",
+                "parent": "cells",
+                "kind": "range",
+                "channels": ["X"],
+                "bounds": [0.0, None],
+                "split_group": "ALFA",
+                "reviewed": True,
+            },
+            {
+                "name": "missing_ch",
+                "parent": "cells",
+                "kind": "range",
+                "channels": ["Z"],
+                "bounds": [0.5, None],
+                "reviewed": True,
+            },
+            {
+                "name": "child_of_missing",
+                "parent": "missing_ch",
+                "kind": "range",
+                "channels": ["X"],
+                "bounds": [0.0, None],
+                "reviewed": True,
+            },
+        ],
+        "sample_overrides": {"old-sample": {"cells": {"reviewed": True}}},
+    }
+    candidate, report = import_gate_template(state.recipe, source, state.prepared.sample)
+    assert report["imported"] == ["cells", "ALFA-", "ALFA+"]
+    assert [name for name, _ in report["skipped"]] == ["missing_ch", "child_of_missing"]
+    assert all(not g["reviewed"] for g in candidate["gates"])
+    assert "sample_overrides" not in candidate
+    assert candidate["version"] == 2
+
+    # CLI import-template roundtrip and overwrite refusal.
+    src_path = tmp_path / "source.yaml"
+    save_recipe(src_path, source)
+    fcs_path = tmp_path / "sample.fcs"
+    with fcs_path.open("wb") as handle:
+        flowio.create_fcs(handle, np.array([[0.0, 0.0], [1.0, 1.0]]).ravel().tolist(), ["X", "Y"])
+    out_path = tmp_path / "draft.yaml"
+    assert main(["import-template", str(src_path), "--sample", str(fcs_path), "--out", str(out_path)]) == 0
+    saved = load_recipe(out_path)
+    assert [g["name"] for g in saved["gates"]] == ["cells", "ALFA-", "ALFA+"]
+    assert all(not g["reviewed"] for g in saved["gates"])
+    assert main(["import-template", str(src_path), "--sample", str(fcs_path), "--out", str(out_path)]) == 1
+    assert json.loads(json.dumps(report))["imported"] == ["cells", "ALFA-", "ALFA+"]
