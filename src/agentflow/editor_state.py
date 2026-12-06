@@ -73,16 +73,33 @@ class EditorState(WorkspaceState):
     def reset_override(self, name):
         candidate = copy.deepcopy(self.recipe)
         changes = candidate.get("sample_overrides", {}).get(self.sample_id, {})
-        if name not in changes:
+        gate = next((g for g in candidate["gates"] if g["name"] == name), None)
+        linked = (
+            [g["name"] for g in candidate["gates"] if gate.get("split_group") and g.get("split_group") == gate["split_group"]]
+            or [g["name"] for g in candidate["gates"] if gate.get("quadrant_group") and g.get("quadrant_group") == gate["quadrant_group"]]
+            or [name]
+        ) if gate else [name]
+        if not any(n in changes for n in linked):
             return
-        changes.pop(name)
+        for n in linked:
+            changes.pop(n, None)
         effective = effective_recipe(candidate, self.sample_id)
-        affected = mark_unreviewed(effective, name)
-        for gate_name in affected:
-            changes.setdefault(gate_name, {})["reviewed"] = False
+        for n in linked:
+            affected = mark_unreviewed(effective, n)
+            for gate_name in affected:
+                changes.setdefault(gate_name, {})["reviewed"] = False
         self.apply(candidate)
 
     def geometry(self, name, key, value):
+        gate = self.gate(name)
+        if gate and gate.get("split_group") and key == "bounds":
+            if sum(v is None for v in value) != 1:
+                raise ValueError("Linked −/+ split gates keep a single shared threshold.")
+            threshold = next(v for v in value if v is not None)
+            if self.gate(name)["bounds"] == value:
+                return
+            self.move_split(name, threshold)
+            return
         candidate = copy.deepcopy(self.recipe)
         exception = self.recipe.get("sample_overrides", {}).get(self.sample_id, {}).get(name, {})
         if not self.sample_scope and key in exception and self.gate(name)[key] != value:
@@ -123,6 +140,8 @@ class EditorState(WorkspaceState):
         supported = {"rectangle", "polygon", "range"}
         if gate is None or gate["kind"] not in supported or kind not in supported:
             raise ValueError("Only rectangle, polygon and range gates can change type here.")
+        if gate.get("split_group"):
+            raise ValueError("Linked −/+ split gates keep a shared threshold; delete the pair to change gate type.")
         old_kind = gate["kind"]
         if old_kind == kind:
             return
@@ -257,8 +276,15 @@ class EditorState(WorkspaceState):
         if not any(g["name"] == name for g in self.recipe["gates"]):
             raise ValueError("Select an existing population to delete.")
         selected = self.gate(name)
-        affected = {g["name"] for g in self.recipe["gates"]
-                    if selected.get("quadrant_group") and g.get("quadrant_group") == selected["quadrant_group"]} or {name}
+        affected = (
+            {
+                g["name"]
+                for g in self.recipe["gates"]
+                if (selected.get("quadrant_group") and g.get("quadrant_group") == selected["quadrant_group"])
+                or (selected.get("split_group") and g.get("split_group") == selected["split_group"])
+            }
+            or {name}
+        )
         for gate in self.recipe["gates"]:
             if gate["parent"] in affected or affected.intersection(gate.get("references", [])):
                 affected.add(gate["name"])

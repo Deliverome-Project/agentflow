@@ -1293,3 +1293,77 @@ def test_launcher_detects_gates_yaml_and_tracks_recent(window, demo, tmp_path, m
     reopened._open_recent_item(reopened.recent_list.item(0))
     assert reopened.selection[0] == (folder / "gates.yaml").resolve()
     reopened.close()
+
+
+def test_quick_draw_split_threshold_polygon_and_escape(window):
+    from matplotlib.backend_bases import MouseEvent
+    from PySide6.QtTest import QTest
+
+    # 1. Quick-draw a linked −/+ split directly on live (FL/BL1-A × FSC-A) with 1 click!
+    window.gates.setCurrentRow(window.names.index("live"))
+    window.start_quick_draw("split")
+    assert not window.quick_draw_bar.isHidden()
+    assert window.qd_parent.currentText() == "live"
+    window.qd_name.setText("reporter")
+    window.qd_x.setCurrentIndex(window.qd_x.findData("BL1-A"))
+    window.qd_y.setCurrentIndex(window.qd_y.findData("FSC-A"))
+    window.canvas.draw()
+    xlim, ylim = window.ax.get_xlim(), window.ax.get_ylim()
+    cut = xlim[0] + 0.5 * (xlim[1] - xlim[0])
+    x_px, y_px = window.ax.transData.transform((cut, sum(ylim) / 2))
+    for ev in ("button_press_event", "button_release_event"):
+        MouseEvent(ev, window.canvas, x_px, y_px, button=1)._process()
+    assert window.quick_draw_bar.isHidden()
+    assert window.active_name == "reporter+"
+    assert window.state.gate("reporter-")["split_group"] == "reporter"
+    assert window.state.gate("reporter+")["split_group"] == "reporter"
+    assert window.range_y.currentData() == "FSC-A"
+    masks = window.state.masks()
+    assert not (masks["reporter-"] & masks["reporter+"]).any()
+    np.testing.assert_array_equal(masks["reporter-"] | masks["reporter+"], masks["live"])
+
+    # Undo removes both halves in a single step.
+    window.travel(False)
+    assert window.state.gate("reporter-") is None and window.state.gate("reporter+") is None
+
+    # 2. Switching samples during quick-draw stays in quick-draw mode; Escape cancels cleanly.
+    window.start_quick_draw("threshold_above")
+    window.step_sample(1)
+    assert window.record["sample_id"] == "DUMMY-2"
+    assert window._quick_draw_active
+    QTest.keyClick(window.canvas, QtCore.Qt.Key.Key_Escape)
+    assert not window._quick_draw_active
+    assert window.quick_draw_bar.isHidden()
+
+
+def test_range_y_axis_picker_switches_display_y_without_locking_edits(window, monkeypatch):
+    window.gates.setCurrentRow(window.names.index("live"))
+    assert window.display_channels(window.state.gate("live")) == ["BV1-A", "SSC-A"]
+    monkeypatch.setattr(W.QInputDialog, "getItem", lambda *a, **k: ("FSC-A", True))
+    window.axis_picked(SimpleNamespace(artist=window.ax.yaxis.label))
+    assert window.range_y.currentData() == "FSC-A"
+    assert window.display_channels(window.state.gate("live")) == ["BV1-A", "FSC-A"]
+    assert window.selector.active
+    assert window.edit_button.isEnabled()
+
+
+def test_import_template_dialog_previews_and_applies_undoably(window, tmp_path):
+    from agentflow.recipes import save_recipe
+    from agentflow.workspace_dialogs import ImportTemplateDialog
+
+    source = copy.deepcopy(window.state.recipe)
+    source["gates"] = source["gates"][:3]
+    for g in source["gates"]:
+        g["reviewed"] = True
+    src_path = tmp_path / "prior_gates.yaml"
+    save_recipe(src_path, source)
+
+    before_names = [g["name"] for g in window.state.recipe["gates"]]
+    dialog = ImportTemplateDialog(window, src_path)
+    assert dialog.table.rowCount() == 3
+    assert dialog.apply_button.isEnabled()
+    dialog.apply()
+    assert [g["name"] for g in window.state.recipe["gates"]] == before_names[:3]
+    assert all(not g["reviewed"] for g in window.state.recipe["gates"])
+    window.travel(False)
+    assert [g["name"] for g in window.state.recipe["gates"]] == before_names

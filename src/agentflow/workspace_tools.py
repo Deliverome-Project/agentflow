@@ -138,6 +138,16 @@ class WorkspaceTools:
         if not ok:
             return
         selected = detectors[labels.index(choice)]
+        if index == 1 and gate["kind"] == "range" and gate["name"] not in self.view_channels:
+            if selected == gate["channels"][0]:
+                self.message.setText("Choose a Y display detector distinct from the gate detector.")
+                return
+            if selected not in self.state.recipe["transforms"]:
+                self.state.ensure_transforms([selected])
+            if self.range_y.findData(selected) < 0:
+                self.range_y.addItem(channel_label(self.state.prepared.sample, selected), selected)
+            self.range_y.setCurrentIndex(self.range_y.findData(selected))
+            return
         channels[index] = selected
         if len(set(channels)) != len(channels):
             self.message.setText("Choose distinct display detectors.")

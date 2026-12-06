@@ -2,10 +2,13 @@
 
 
 def validate_workspace(recipe, seen):
-    if (recipe.get("draft_gates") or any(g["kind"] == "quadrant" for g in recipe["gates"])) and recipe[
-        "version"
-    ] != 2:
-        raise ValueError("Unfinished populations and linked quadrants require recipe version 2")
+    has_split = any(g.get("split_group") for g in recipe["gates"])
+    if (
+        recipe.get("draft_gates")
+        or any(g["kind"] == "quadrant" for g in recipe["gates"])
+        or has_split
+    ) and recipe["version"] != 2:
+        raise ValueError("Unfinished populations, linked splits, and linked quadrants require recipe version 2")
     pending = {g["name"] for g in recipe.get("pending_gates", [])}
     names = set(seen) | pending
     for gate in recipe.get("draft_gates", []):
@@ -43,3 +46,22 @@ def validate_workspace(recipe, seen):
             or len(y) != 1
         ):
             raise ValueError("Keep all four quadrants linked with common thresholds, detectors and parent")
+    splits = {}
+    for gate in recipe["gates"]:
+        if gate.get("split_group"):
+            splits.setdefault(gate["split_group"], []).append(gate)
+    for members in splits.values():
+        kinds = {g["kind"] for g in members}
+        parents = {g["parent"] for g in members}
+        channels = {tuple(g["channels"]) for g in members}
+        patterns = {tuple(v is None for v in g["bounds"]) for g in members}
+        thresholds = {v for g in members for v in g["bounds"] if v is not None}
+        if (
+            len(members) != 2
+            or kinds != {"range"}
+            or len(parents) != 1
+            or len(channels) != 1
+            or patterns != {(True, False), (False, True)}
+            or len(thresholds) != 1
+        ):
+            raise ValueError("Keep both −/+ split populations linked with one common threshold, detector and parent")

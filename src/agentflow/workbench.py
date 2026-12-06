@@ -31,11 +31,12 @@ from .plot_views import (
     scatter_limits,
     set_limits,
 )
+from .quick_draw import QuickDraw
 from .samples import SampleSession, sample_recipe
 from .workspace_tools import WorkspaceTools
 
 
-class ScreenWindow(WorkspaceTools, GateWindow):
+class ScreenWindow(QuickDraw, WorkspaceTools, GateWindow):
     def __init__(self, records, recipe, name, path):
         self.session = SampleSession(records)
         self.records = records
@@ -63,6 +64,7 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         top.addWidget(vdivider())
         analysis_menu = W.QMenu(self)
         analysis_menu.addAction("Open analysis…", self.open_analysis)
+        analysis_menu.addAction("Import gates from recipe…", self.import_template_dialog)
         analysis_menu.addAction("Save and keep editing", lambda: self.save_changes(close=False))
         analysis_menu.addAction("Save and run all samples…", self.run_analysis)
         analysis_menu.addSeparator()
@@ -117,7 +119,20 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         self.overlay.setToolTip("Overlay all samples in the selected group on the active plot")
         self.overlay.toggled.connect(self.redraw)
         top.addWidget(self.overlay)
-        top.addWidget(button("+ New gate…", self.new_population))
+        draw_menu = W.QMenu(self)
+        draw_menu.addAction("Polygon", lambda: self.start_quick_draw("polygon"))
+        draw_menu.addAction("Rectangle", lambda: self.start_quick_draw("rectangle"))
+        draw_menu.addAction("Threshold ≥ (positive)", lambda: self.start_quick_draw("threshold_above"))
+        draw_menu.addAction("Threshold ≤ (negative)", lambda: self.start_quick_draw("threshold_below"))
+        draw_menu.addAction("Split − / + (linked pair)", lambda: self.start_quick_draw("split"))
+        draw_menu.addSeparator()
+        draw_menu.addAction("Quadrants (2×2)…", self.quadrant_dialog)
+        draw_menu.addAction("Combined / advanced gate…", self.new_population)
+        self.draw_menu = draw_menu
+        self.draw_button = W.QPushButton("+ Draw")
+        self.draw_button.setMenu(draw_menu)
+        self.draw_button.setToolTip("Draw a new gate directly on the plot (shortcut: N)")
+        top.addWidget(self.draw_button)
         if recipe.get("experiment", {}).get("is_example"):
             top.addWidget(label("DUMMY / EXAMPLE", "badge"))
         experiment_bar = W.QWidget(objectName="experiment_bar")
@@ -352,6 +367,7 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         self.gallery_mode.setCurrentText(display.get("gallery_mode", "All populations"))
         self.focus_plot.setChecked(display.get("focus_plot", False))
         self._install_shortcuts()
+        self.init_quick_draw()
         self.show_gate(self.active_name)
         self.init_workspace_tools()
 
@@ -392,6 +408,14 @@ class ScreenWindow(WorkspaceTools, GateWindow):
                 return
             if key == QtCore.Qt.Key.Key_F:
                 self.focus_plot.toggle()
+                event.accept()
+                return
+            if key == QtCore.Qt.Key.Key_N:
+                self.start_quick_draw("polygon")
+                event.accept()
+                return
+            if key == QtCore.Qt.Key.Key_F2:
+                self.rename_population()
                 event.accept()
                 return
         super().keyPressEvent(event)
@@ -446,6 +470,26 @@ class ScreenWindow(WorkspaceTools, GateWindow):
             window = ScreenWindow(records, load_recipe(path), None, path)
             self.open_windows = getattr(self, "open_windows", []) + [window]
             window.show()
+
+    def import_template_dialog(self, source_path=None):
+        from .workspace_dialogs import ImportTemplateDialog
+
+        if self.state.sample_scope:
+            self.message.setText("Switch Scope to All samples before importing a gate template.")
+            return
+        if source_path is None:
+            source_path, _ = W.QFileDialog.getOpenFileName(
+                self,
+                "Choose recipe to import gates from",
+                str(self.state.path.parent),
+                "Recipes (*.yaml *.yml *.json)",
+            )
+        if not source_path:
+            return
+        try:
+            ImportTemplateDialog(self, Path(source_path)).exec()
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self.message.setText(f"Cannot read template recipe: {error}")
 
     def run_analysis(self):
         from .recipes import require_complete
@@ -642,6 +686,9 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         return [r for r in self.records if group == "All groups" or r["group"] == group]
 
     def show_gate(self, name):
+        if getattr(self, "_quick_draw_active", False):
+            self._quick_draw_active = False
+            self.quick_draw_bar.hide()
         if self.ready:
             self.state.sample_id = self.record["sample_id"]
             prepared, _ = self.session.get(self.record, self.state.recipe)
@@ -721,6 +768,10 @@ class ScreenWindow(WorkspaceTools, GateWindow):
             self.session.get(record, self.state.recipe)
             limits = self.ax.get_xlim(), self.ax.get_ylim()
             self.record = record
+            if getattr(self, "_quick_draw_active", False):
+                self._sync_pin_button()
+                self._qd_refresh()
+                return
             self.show_gate(self.active_name)
             self.ax.set_xlim(limits[0])
             self.ax.set_ylim(limits[1])
@@ -905,7 +956,9 @@ class ScreenWindow(WorkspaceTools, GateWindow):
                 "This sample has different gate geometry. Choose This sample only to edit, or reset its exception."
             )
         self.gate_type.setEnabled(
-            not self.state.sample_scope and gate["kind"] in {"rectangle", "polygon", "range"}
+            not self.state.sample_scope
+            and not gate.get("split_group")
+            and gate["kind"] in {"rectangle", "polygon", "range"}
         )
         self.review_button.setEnabled(self.state.sample_scope or gate["name"] not in exceptions)
         badge = " · Sample-specific geometry/review" if gate["name"] in exceptions else ""

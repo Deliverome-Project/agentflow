@@ -393,6 +393,39 @@ for the full-resolution image. Applying the draft matrix is still a separate act
   copy FCS data or make an experimental review claim. Recovery/checkpoint files
   are ignored by Git. Save the recipe explicitly before running analysis.
 
+## Direct-on-plot drawing, linked − / + splits and templates
+
+- **+ Draw** (top bar, shortcut `N`) opens an inline drawing bar directly above the
+  canvas without a multi-field modal. Pick **Polygon**, **Rectangle**,
+  **Threshold ≥ (positive)**, **Threshold ≤ (negative)** or **Split − / + (linked pair)**,
+  choose any acquired X/Y detectors (transforms are added lazily with FlowJo defaults),
+  flip samples if needed to check controls, and draw directly on the parent events.
+  Press `Escape` to cancel.
+- **Split − / +** creates two linked native FlowKit `range` gates (`<name>-` and
+  `<name>+`, with `split_group: <name>`) sharing one finite threshold: `[None, x]`
+  (`< x`) and `[x, None]` (`≥ x`). Because both compile to native FlowKit range
+  dimensions, the pair forms a disjoint, exhaustive partition of the parent with no
+  gap and no clipped bright tail. Dragging either gate's threshold line (or editing
+  its signal-unit value) moves both halves together atomically; deleting one deletes
+  the pair; `Transform…` migrates both halves together through raw signal.
+- On a 1D `range` gate shown as a 2D scatter, clicking the Y axis label switches the
+  display Y detector (for example `SSC-A` → `FSC-A`) while keeping the vertical
+  threshold editable.
+- **Shortcuts and 1-click actions:** `‹`/`›` (or `[`/`]`, `←`/`→`) step samples;
+  `Ctrl+↑`/`Ctrl+↓` step populations; `R` marks reviewed and advances; `P` pins or
+  unpins the active sample as a reference overlay; `F` toggles **Focus plot**;
+  `F2` renames the selected population; **Review all** in the sidebar marks all gates
+  in the active scope reviewed in one undoable step.
+- **All populations** is the default overview mode, avoiding full-plate FCS scans on
+  open; **Compare samples** prepares only the visible 4-sample page when fixed axes
+  are active.
+- **Import gates from recipe…** (**Analysis** menu, or CLI `agentflow import-template
+  <source> --sample <fcs> --out <draft.yaml>`) copies compatible gates and transforms
+  from an existing recipe, explicitly lists any gates skipped for missing detectors,
+  clears sample overrides, and resets every imported gate to `reviewed: false`.
+- **Open analysis folder…** in the launcher auto-detects `gates.{yaml,yml,json}` as
+  well as `recipe.{yaml,yml,json}` and remembers recently opened analyses.
+
 ## Linked quadrants and control comparison
 
 **Tools → Quadrants…** creates four linked children of the selected population.

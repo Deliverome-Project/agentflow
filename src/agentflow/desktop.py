@@ -451,14 +451,15 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
             self.show_draft(name)
             return
         editable = bool(gate and gate["kind"] in {"rectangle", "polygon", "range"})
-        self.gate_type.setEnabled(editable)
+        is_split = bool(gate and gate.get("split_group"))
+        self.gate_type.setEnabled(editable and not is_split)
         self.gate_type.setPlaceholderText(gate["kind"] if gate else "Not assigned")
         self.gate_type.setCurrentIndex(
             self.gate_type.findText(gate["kind"]) if editable else -1
         )
         self.add_point_button.setChecked(False)
         self.add_point_button.setEnabled(bool(gate and gate["kind"] == "polygon"))
-        self.redraw_gate_button.setEnabled(editable)
+        self.redraw_gate_button.setEnabled(editable and not is_split)
         mapping = self.state.recipe.get("channel_roles", {}).get(name)
         uncertain = mapping is not None and not mapping.get("confirmed", False)
         self.title.setText(
@@ -567,6 +568,7 @@ class GateWindow(DraftEditor, RecoveryEditor, W.QMainWindow):
             self.ax.autoscale_view()
             self.range_mode.blockSignals(True)
             self.range_mode.setCurrentIndex(0 if high is None else 1 if low is None else 2)
+            self.range_mode.setEnabled(not bool(gate.get("split_group")))
             self.range_mode.blockSignals(False)
             self.lower.setText("" if low is None else f"{low:.8g}")
             self.upper.setText("" if high is None else f"{high:.8g}")
