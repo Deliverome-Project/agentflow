@@ -107,7 +107,7 @@ def _screen_report(run, output, gate, metric="percent_parent", min_events=100, h
             np.nan,
         )
         seen = set()
-        for match, value in zip(positions, group.value):
+        for match, value in zip(positions, group.value, strict=False):
             location = (ord(match[1].upper()) - ord("A"), int(match[2]) - 1)
             if location in seen:
                 raise ValueError(f"Duplicate well location in plate {plate}")

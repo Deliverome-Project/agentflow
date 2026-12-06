@@ -110,6 +110,7 @@ def parser():
     est.add_argument("--out", required=True)
     demo = commands.add_parser("demo", help="Generate a fully synthetic multi-channel screen and controls")
     demo.add_argument("--out", required=True)
+    commands.add_parser("schema", help="Print the JSON Schema for Agentflow gating recipes")
     return result
 
 
@@ -312,6 +313,10 @@ def main(argv=None):
 
             make_demo(args.out)
             print(json.dumps({"status": "created", "output": args.out, "is_example": True}))
+        elif args.command == "schema":
+            from .schema import recipe_json_schema
+
+            print(json.dumps(recipe_json_schema(), indent=2))
     except AnalysisCancelled as error:
         print(json.dumps({"status": "cancelled", "message": str(error)}), file=sys.stderr)
         return 2

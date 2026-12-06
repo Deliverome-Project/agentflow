@@ -82,7 +82,7 @@ def make_demo(output):
     scaffold(
         out / "sample-1.fcs",
         out / "workflow",
-        dict(zip(["live", "gfp", "mscarlet", "cy5"], detectors)),
+        dict(zip(["live", "gfp", "mscarlet", "cy5"], detectors, strict=False)),
         True,
         matrix_path=out / "compensation.json",
     )

@@ -82,7 +82,7 @@ class WorkspaceState:
         candidate["version"] = 2
         for suffix, bounds in zip(
             ("--", "+-", "-+", "++"),
-            ([None, x, None, y], [x, None, None, y], [None, x, y, None], [x, None, y, None]),
+            ([None, x, None, y], [x, None, None, y], [None, x, y, None], [x, None, y, None]), strict=False,
         ):
             candidate["gates"].append(
                 {

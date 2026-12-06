@@ -94,7 +94,7 @@ def test_gallery_extents_survive_eviction_and_invalidate(demo, monkeypatch):  # 
         raise AssertionError("reload")
 
     monkeypatch.setattr(session, "get", unexpected)
-    for r, expected in zip(records, limits):
+    for r, expected in zip(records, limits, strict=False):
         np.testing.assert_array_equal(session.plot_limits(r, recipe, "cells", channels), expected)
     changed = copy.deepcopy(recipe)
     changed["gates"][0]["vertices"][0][0] += 1

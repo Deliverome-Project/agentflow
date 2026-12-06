@@ -69,7 +69,7 @@ def test_ma900_names_are_per_file_metadata_not_a_global_stain_assignment():
     # Synthetic combined fixture representing labels observed in two historical panels.
     s = sample(detectors, names, {"cyt": "LE-MA900FP"})
     assert instrument_name(s) == "LE-MA900FP"
-    for detector, name in zip(detectors, names):
+    for detector, name in zip(detectors, names, strict=False):
         assert channel_annotation(s, detector) == {"detector": detector, "name": name, "source": "FCS $PnS"}
     s.pns_labels = [""] * 4
     assert all(channel_label(s, d) == d for d in detectors)

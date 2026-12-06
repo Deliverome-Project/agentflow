@@ -60,7 +60,7 @@ class AxisRangesDialog(W.QDialog):
 
     def use_zoom(self):
         ax, recipe = self.window.ax, self.window.state.recipe
-        for channel, limits in zip(self.channels, (ax.get_xlim(), ax.get_ylim())):
+        for channel, limits in zip(self.channels, (ax.get_xlim(), ax.get_ylim()), strict=False):
             transform = make_transform(recipe["transforms"][channel])
             raw = np.asarray(limits) if transform is None else transform.inverse(np.asarray(limits))
             lock, low, high = self.rows[channel]
