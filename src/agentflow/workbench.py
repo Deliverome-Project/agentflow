@@ -48,6 +48,7 @@ class ScreenWindow(
         for key, callback in [
             ("Ctrl+Up", lambda: self.step_population(-1)),
             ("Ctrl+Down", lambda: self.step_population(1)),
+            ("Ctrl+K", self.jump_sample_dialog),
         ]:
             action = QtGui.QAction(self)
             action.setShortcut(QtGui.QKeySequence(key))

@@ -24,7 +24,7 @@ def parser():
     summary.add_argument("--recipe", required=True)
     summary.add_argument("--population", default="root")
     summary.add_argument("--detector", required=True)
-    summary.add_argument("--statistic", choices=["mean", "median"], default="mean")
+    summary.add_argument("--statistic", choices=["mean", "gmean", "median"], default="mean")
     summary.add_argument("--out", required=True)
     inspect = commands.add_parser("inspect", help="Show acquired detectors, marker names and compensation")
     inspect.add_argument("sample")
@@ -42,6 +42,16 @@ def parser():
         default=[],
         metavar="NAME=DETECTOR",
         help="Custom marker-to-detector assignment (repeatable, e.g. --marker ALFA=FL11-A --marker SPY=FL5-A)",
+    )
+    init.add_argument(
+        "--unstained",
+        help="Optional unstained/WT control FCS used to anchor draft fluorescence thresholds",
+    )
+    init.add_argument(
+        "--anchor-percentile",
+        type=float,
+        default=99.5,
+        help="Percentile on --unstained control used for draft marker cutoffs (default: 99.5)",
     )
     sheet = commands.add_parser(
         "sample-sheet", help="Draft a sample sheet from FCS files and optional agent annotations"
@@ -67,6 +77,8 @@ def parser():
         "--workers", type=int, choices=range(1, 9), default=4, help="QC rendering processes (1–8; default 4)"
     )
     run.add_argument("--cache", help="Reuse verified identical runs from a local cache directory")
+    run.add_argument("--no-plots", action="store_true", help="Skip per-sample QC plot rendering for faster iteration")
+    run.add_argument("--no-events", action="store_true", help="Skip events.parquet export when only summary.csv is needed")
     run.add_argument("--progress", action="store_true", help="Emit per-sample JSON progress")
     run.add_argument("--cancel-file", help=argparse.SUPPRESS)
     screen = commands.add_parser(
@@ -209,6 +221,8 @@ def main(argv=None):
                 args.compensation,
                 args.matrix,
                 markers=markers or None,
+                unstained_sample=args.unstained,
+                anchor_percentile=args.anchor_percentile,
             )
             print(
                 json.dumps({"status": "created", "output": args.out, "review": "draft gates require review"})
@@ -217,9 +231,9 @@ def main(argv=None):
             if args.cache:
                 from .cache import run_cached
 
-                if args.progress or args.cancel_file:
+                if args.progress or args.cancel_file or args.no_plots or args.no_events:
                     raise ValueError(
-                        "Progress and cancellation controls require a fresh run, without --cache"
+                        "Progress, cancellation, --no-plots, and --no-events require a fresh run, without --cache"
                     )
                 run_cached(args.samples, args.recipe, args.out, args.cache, workers=args.workers)
             else:
@@ -234,6 +248,8 @@ def main(argv=None):
                     workers=args.workers,
                     progress=progress if args.progress else None,
                     cancelled=Path(args.cancel_file).exists if args.cancel_file else None,
+                    include_plots=not args.no_plots,
+                    include_events=not args.no_events,
                 )
         elif args.command == "sample-summary":
             from .sample_summary import signal_summary

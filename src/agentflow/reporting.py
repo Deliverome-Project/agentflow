@@ -34,7 +34,11 @@ def write_report(folder, recipe, table, inputs):
         sections.append(
             f"<section><h2>{escape(item['sample_id'])}</h2><p>{escape(' '.join(messages))}</p>"
             f"<p><a href='gates-{i:04d}.gatingml.xml'>Download this sample’s Gating-ML gates</a></p>"
-            + image(f"gates-{i:04d}.png", f"Gate review for {item['sample_id']}")
+            + (
+                image(f"gates-{i:04d}.png", f"Gate review for {item['sample_id']}")
+                if (folder / f"gates-{i:04d}.png").exists()
+                else "<p><em>Gate plots skipped (--no-plots).</em></p>"
+            )
             + (
                 image(f"time-{i:04d}.png", "Acquisition time QC")
                 if (folder / f"time-{i:04d}.png").exists()

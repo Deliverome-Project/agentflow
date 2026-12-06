@@ -27,7 +27,17 @@ class AnalysisCancelled(ValueError):
     """A cooperative stop; no partial output is published."""
 
 
-def run_batch(samples, recipe_path, output, *, workers=1, progress=None, cancelled=None):
+def run_batch(
+    samples,
+    recipe_path,
+    output,
+    *,
+    workers=1,
+    progress=None,
+    cancelled=None,
+    include_plots=True,
+    include_events=True,
+):
     def check_cancelled():
         if cancelled is not None and cancelled():
             raise AnalysisCancelled("Analysis cancelled; no results published")
@@ -65,8 +75,12 @@ def run_batch(samples, recipe_path, output, *, workers=1, progress=None, cancell
     rows, provenance = [], []
     event_writer = None
     try:
-        event_writer = EventWriter(staging / "events.parquet", records, recipe)
-        with QcJobs(min(workers, len(records))) as qc:
+        if include_events:
+            event_writer = EventWriter(staging / "events.parquet", records, recipe)
+        qc_ctx = QcJobs(min(workers, len(records))) if include_plots else None
+        try:
+            if qc_ctx is not None:
+                qc_ctx.__enter__()
             for index, record in enumerate(records):
                 check_cancelled()
                 path = Path(record["fcs_path"])
@@ -81,7 +95,8 @@ def run_batch(samples, recipe_path, output, *, workers=1, progress=None, cancell
                 masks = evaluate(prepared, effective)
                 if digest(path) != before:
                     raise ValueError(f"{path}: input changed during analysis")
-                event_writer.write(prepared, masks, record, before)
+                if event_writer is not None:
+                    event_writer.write(prepared, masks, record, before)
                 stats = summarize(prepared, effective, masks)
                 stats.insert(0, "sample_id", record["sample_id"])
                 for key, value in record.items():
@@ -106,13 +121,18 @@ def run_batch(samples, recipe_path, output, *, workers=1, progress=None, cancell
                 )
                 with (staging / f"gates-{index + 1:04d}.gatingml.xml").open("wb") as handle:
                     flowkit.export_gatingml(build_strategy(effective, prepared.matrix), handle)
-                qc.submit(prepared, effective, masks, staging, index, record["sample_id"])
+                if qc_ctx is not None:
+                    qc_ctx.submit(prepared, effective, masks, staging, index, record["sample_id"])
                 if progress is not None:
                     progress(index + 1, len(records))
                 check_cancelled()
+        finally:
+            if qc_ctx is not None:
+                qc_ctx.__exit__(None, None, None)
         check_cancelled()
-        event_writer.close()
-        event_writer = None
+        if event_writer is not None:
+            event_writer.close()
+            event_writer = None
         if Path(recipe_path).read_bytes() != recipe_bytes or Path(samples).read_bytes() != manifest_bytes:
             raise ValueError("Recipe or sample sheet changed during analysis")
         if any(digest(p) != checksum for p, checksum in compensation_inputs.items()):
@@ -150,7 +170,9 @@ def run_batch(samples, recipe_path, output, *, workers=1, progress=None, cancell
                         if recipe["compensation"]["mode"] == "none"
                         else "compensated"
                     ),
-                    "summary": "Median signal before display transformations; counts use all events",
+                    "summary": "Median, mean, and gMFI signal before display transformations; counts use all events",
+                    "plots_generated": include_plots,
+                    "events_exported": include_events,
                 },
                 indent=2,
                 allow_nan=False,

@@ -277,3 +277,43 @@ class WorkbenchDialogsMixin:
 
         self.flush_bounds()
         ScatterDialog(self).exec()
+
+    def jump_sample_dialog(self):
+        from .workbench_quick_dialogs import SampleJumpDialog
+
+        dialog = SampleJumpDialog(self)
+        if dialog.exec() == W.QDialog.Accepted and dialog.selected_index is not None:
+            self.sample_choice.setCurrentIndex(dialog.selected_index)
+
+    def anchor_threshold_dialog(self):
+        from .workbench_quick_dialogs import AnchorControlDialog
+
+        gate = self.state.gate(self.active_name)
+        if not gate or gate["kind"] != "range":
+            self.message.setText("Select a 1D threshold or linked split gate to anchor to a control.")
+            return
+        dialog = AnchorControlDialog(self, gate["parent"], gate["channels"][0])
+        if dialog.exec() != W.QDialog.Accepted or dialog.result_threshold is None:
+            return
+        low, high = gate["bounds"]
+        if high is None:
+            bounds = [dialog.result_threshold, None]
+        elif low is None:
+            bounds = [None, dialog.result_threshold]
+        else:
+            bounds = [dialog.result_threshold, high]
+        note = (
+            f"Anchored to {dialog.result_record['sample_id']} "
+            f"p{dialog.result_percentile:g} on {gate['parent']}."
+        )
+
+        def apply_anchor():
+            self.state.geometry(self.active_name, "bounds", bounds)
+            if not self.state.sample_scope:
+                group = gate.get("split_group")
+                for g in self.state.recipe["gates"]:
+                    if g["name"] == self.active_name or (group and g.get("split_group") == group):
+                        g["note"] = note
+
+        self.perform(apply_anchor)
+        self.message.setText(note)

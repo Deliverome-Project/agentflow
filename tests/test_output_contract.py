@@ -26,7 +26,7 @@ SUMMARY_REQUIRED = {
 }  # fmt: skip
 SUMMARY_OPTIONAL = {"reviewed", "experiment_label", "is_example"}
 STAT_COLUMN = re.compile(
-    r"^(finite_signal_count|(?:median|mean|min|max|p05|p25|p75|p95|sd)_signal):(?P<det>.+)$"
+    r"^(finite_signal_count|(?:median|mean|gmean|min|max|p05|p25|p75|p95|sd)_signal):(?P<det>.+)$"
 )
 RUN_JSON_KEYS = {"inputs", "agentflow", "recipe_sha256", "signal_space", "versions"}
 INPUT_KEYS = {"sample_id", "sha256", "signal_space"}
