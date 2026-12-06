@@ -5,7 +5,7 @@ from matplotlib.widgets import RectangleSelector, SpanSelector
 from PySide6 import QtWidgets as W
 
 from .channel_names import channel_label
-from .compensation import load_matrix
+from .compensation import load_matrix, load_matrix_from_recipe
 from .desktop_chrome import button, label
 from .gate_selectors import POLYGON_HELP as SELECTOR_POLYGON_HELP
 from .gate_selectors import GatePolygonSelector
@@ -293,6 +293,25 @@ class GateWindowActionsMixin:
             )
         layout.addWidget(button("Done", dialog.accept))
         dialog.exec()
+
+    def import_matrix_from_recipe(self, path=None):
+        """Copy an explicit compensation matrix directly from a prior YAML/JSON recipe."""
+        if path is None:
+            path, _ = W.QFileDialog.getOpenFileName(
+                self, "Import compensation matrix from recipe", "", "Recipes (*.yaml *.yml *.json)"
+            )
+        if not path:
+            return
+        try:
+            spec = load_matrix_from_recipe(path)
+            self.flush_bounds()
+            self.state.compensate(spec)
+            self.show_gate(self.active_name)
+            self.message.setText(
+                f"Applied compensation matrix from {path}. Review gates in the new compensated space."
+            )
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            self.message.setText(str(error))
 
     def _jump_unreviewed(self):
         if hasattr(self, "next_draft"):

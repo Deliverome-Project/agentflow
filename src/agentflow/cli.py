@@ -59,6 +59,13 @@ def parser():
     sheet.add_argument("folder")
     sheet.add_argument("--annotations", help="YAML/JSON sample annotations, optionally sourced from Notion")
     sheet.add_argument("--out", required=True)
+    plate_sheet = commands.add_parser(
+        "sheet", help="Build a plate- and well-aware samples.csv directly from an FCS folder"
+    )
+    plate_sheet.add_argument("folder", help="Directory containing .fcs files")
+    plate_sheet.add_argument("--out", required=True, help="Output samples.csv path")
+    plate_sheet.add_argument("--plate-map", help="Optional CSV/TSV with 'well' (and optional 'plate', 'condition', 'group') columns")
+    plate_sheet.add_argument("--no-recursive", action="store_true", help="Only scan top-level directory")
     edit = commands.add_parser("edit", help="Open the full gate workflow or a named gate")
     edit.add_argument("sample", nargs="?", help="One FCS file; use --samples for a screen")
     edit.add_argument("--samples", help="Sample sheet CSV with group/color and optional compensation_path")
@@ -333,6 +340,16 @@ def main(argv=None):
             from .schema import recipe_json_schema
 
             print(json.dumps(recipe_json_schema(), indent=2))
+        elif args.command == "sheet":
+            from .sheet_builder import build_sample_sheet
+
+            df = build_sample_sheet(
+                args.folder,
+                args.out,
+                plate_map=args.plate_map,
+                recursive=not args.no_recursive,
+            )
+            print(json.dumps({"status": "created", "output": args.out, "samples": len(df)}))
     except AnalysisCancelled as error:
         print(json.dumps({"status": "cancelled", "message": str(error)}), file=sys.stderr)
         return 2

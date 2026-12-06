@@ -149,6 +149,7 @@ def _build_sidebar(win, body, prepared):
     win.compensation_label.hide()
     comp_menu = W.QMenu(win)
     comp_menu.addAction("View / import matrix…", win.matrix_dialog)
+    comp_menu.addAction("Import matrix from recipe…", win.import_matrix_from_recipe)
     if hasattr(win, "compensation_wizard"):
         comp_menu.addAction("Calculate from controls…", win.compensation_wizard)
     if hasattr(win, "compensation_matrix_dialog"):

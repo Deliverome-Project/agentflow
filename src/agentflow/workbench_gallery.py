@@ -149,6 +149,11 @@ class WorkbenchGalleryMixin:
         if summary:
             self.draw_sample_summary()
             return
+        if self.gallery_mode.currentText() == "Offset histograms":
+            from .offset_histograms import draw_offset_histograms
+
+            draw_offset_histograms(self)
+            return
         if self.gallery_mode.currentIndex() == 2:
             self.draw_plates()
             return
@@ -413,6 +418,15 @@ class WorkbenchGalleryMixin:
         selected = self.gallery_axes.get(event.inaxes)
         if selected:
             kind, value = selected
+            if kind == "offset_bars":
+                sample_ids, step = value
+                if event.ydata is None or not sample_ids:
+                    return
+                idx = len(sample_ids) - 1 - int(round((event.ydata - 0.25) / step))
+                if not 0 <= idx < len(sample_ids):
+                    return
+                value = sample_ids[idx]
+                kind = "sample"
             if kind == "bars":
                 if event.ydata is None or not 0 <= round(event.ydata) < len(value):
                     return
