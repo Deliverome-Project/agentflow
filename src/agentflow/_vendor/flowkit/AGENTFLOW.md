@@ -42,3 +42,9 @@ part of our freely editable Python implementation.
   ratio output remains a 1D ndarray and direct sample transforms remain unsupported.
   Independent tests/test_ratio.py covers compensated and raw ratios, zero/negative
   denominators, multiple ratios, cached channel transforms and Gating-ML round trips.
+
+## Pandas 4 compatibility cleanup (2026-12-06)
+
+- In `_models/sample.py`, replaced deprecated `DataFrame.sort_index(inplace=True)` and
+  `DataFrame.reset_index(drop=True, inplace=True)` with reassignment (`self.channels = ...`)
+  to avoid `Pandas4Warning` under pandas 3.1+ and keep compatibility with pandas 4 (PDEP-8).

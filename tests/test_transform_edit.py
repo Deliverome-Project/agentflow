@@ -121,7 +121,7 @@ def test_migrated_geometry_keeps_raw_signal_boundaries(recipe):
     raw_old = old_t.inverse(np.array(old["poly"]["vertices"])[:, 0])
     vertices = np.array(new["poly"]["vertices"])
     raw_new = new_t.inverse(vertices[:, 0])
-    for x, yv in zip(raw_old, np.array(old["poly"]["vertices"])[:, 1]):
+    for x, yv in zip(raw_old, np.array(old["poly"]["vertices"])[:, 1], strict=False):
         assert np.any(np.isclose(raw_new, x, rtol=1e-9) & np.isclose(vertices[:, 1], yv))
     # Sample exceptions migrate with the shared gate.
     override = candidate["sample_overrides"]["DUMMY-2"]["rect"]["bounds"]

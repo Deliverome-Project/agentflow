@@ -144,7 +144,7 @@ class GateEditor:
         view = self.recipe.get("display", {})
         draw_population(self.ax, self.prepared, self.gate, parent, view, self.recipe)
         channels = plot_channels(self.gate, self.recipe, view)
-        for channel, setter in zip(channels, [self.ax.set_xlabel, self.ax.set_ylabel]):
+        for channel, setter in zip(channels, [self.ax.set_xlabel, self.ax.set_ylabel], strict=False):
             setter(
                 f"{channel_label(self.prepared.sample, channel)} ({self.recipe['transforms'][channel]['kind']})"
             )

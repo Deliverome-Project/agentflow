@@ -174,7 +174,7 @@ def summarize(prepared, recipe, masks):
                 "max": np.max,
             }.items():
                 row[f"{name}_signal:{channel}"] = float(function(finite)) if len(finite) else None
-            for name, value in zip(["p05", "p25", "p75", "p95"], quantiles):
+            for name, value in zip(["p05", "p25", "p75", "p95"], quantiles, strict=False):
                 row[f"{name}_signal:{channel}"] = None if value is None else float(value)
             row[f"sd_signal:{channel}"] = float(np.std(finite, ddof=1)) if len(finite) > 1 else None
         rows.append(row)

@@ -37,7 +37,7 @@ def inspect_sample(path):
         "events": sample.event_count,
         "channels": [
             {**channel_annotation(sample, n), "marker": m}
-            for n, m in zip(sample.pnn_labels, sample.pns_labels)
+            for n, m in zip(sample.pnn_labels, sample.pns_labels, strict=False)
         ],
         "instrument": metadata.get("cyt"),
         "acquisition": instrument_provenance(sample),

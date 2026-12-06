@@ -176,7 +176,7 @@ def estimate_controls(config_path):
         # Saturated bright controls cannot determine spillover reliably.
         saturated = np.any(data[neg | pos] >= upper_limits(sample)[indices], axis=0)
         if saturated.any():
-            affected = [d for d, clipped in zip(detectors, saturated) if clipped]
+            affected = [d for d, clipped in zip(detectors, saturated, strict=False) if clipped]
             raise ValueError(f"{source}: control populations include saturated events in {affected}")
         matrix[j] = delta / delta[j]
         if digest(fcs) != fingerprint:

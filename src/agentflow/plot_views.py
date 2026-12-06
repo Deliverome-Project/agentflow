@@ -38,7 +38,7 @@ def density_points(data, limits=None, maximum=20000):
     low, high = np.quantile(data, [0.005, 0.995], axis=0)
     span = np.maximum(high - low, 1e-9)
     counts, xe, ye = np.histogram2d(
-        data[:, 0], data[:, 1], bins=128, range=list(zip(low - span * 0.02, high + span * 0.02))
+        data[:, 0], data[:, 1], bins=128, range=list(zip(low - span * 0.02, high + span * 0.02, strict=False))
     )
     selected = data[subset_indices(len(data), maximum)]
     x = np.clip(np.searchsorted(xe, selected[:, 0], side="right") - 1, 0, 127)
@@ -121,7 +121,7 @@ def draw_events(
                 data[:, 0],
                 data[:, 1],
                 bins=55,
-                range=None if limits is None else list(zip(limits[0], limits[1])),
+                range=None if limits is None else list(zip(limits[0], limits[1], strict=False)),
             )
             from scipy.ndimage import gaussian_filter
 
@@ -287,7 +287,7 @@ def draw_boundary(ax, gate, color="#e2655e", linewidth=1.7, pickable=False, reci
         points = np.array([[a, c], [b, c], [b, d], [a, d]])
     else:
         points = np.asarray(gate["vertices"])
-    dense = np.concatenate([np.linspace(a, b, 65) for a, b in zip(points, np.roll(points, -1, axis=0))])
+    dense = np.concatenate([np.linspace(a, b, 65) for a, b in zip(points, np.roll(points, -1, axis=0), strict=False)])
     return ax.plot(
         dense[:, 0], dense[:, 1], color=color, linewidth=linewidth, picker=6 if pickable else False
     )

@@ -31,9 +31,28 @@ agentflow = "agentflow.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentflow"]
 
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "CITATION.cff",
+    "CREDITS.md",
+    "LICENSE",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs",
+    "examples",
+    "pyproject.toml",
+    "scripts",
+    "src",
+    "tests",
+]
+
 [tool.ruff]
 line-length = 110
 extend-exclude = ["src/agentflow/_vendor/flowkit"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
 
 [tool.uv]
 # uv carries its own root certificates; releases before 0.13.4 trust the eMudhra

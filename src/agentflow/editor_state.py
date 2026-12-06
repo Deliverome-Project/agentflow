@@ -152,7 +152,7 @@ class EditorState(WorkspaceState):
 
         def convert(geometry):
             if old_kind == "polygon":
-                xs, ys = zip(*geometry["vertices"])
+                xs, ys = zip(*geometry["vertices"], strict=False)
                 bounds = [min(xs), max(xs), min(ys), max(ys)]
             else:
                 bounds = list(geometry["bounds"])
