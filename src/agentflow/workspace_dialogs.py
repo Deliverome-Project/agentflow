@@ -5,10 +5,11 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PySide6 import QtWidgets as W
 
-from .channel_names import add_detector_choices, channel_label, select_detector
+from .channel_names import add_detector_choices, available_detectors, channel_label, select_detector
 from .desktop import button, label
 from .engine import make_transform
 from .plot_views import apply_axes, axis_range, draw_boundary, draw_events, set_limits, subset_indices
+from .workflow import default_transform
 
 
 class AxisRangesDialog(W.QDialog):
@@ -88,8 +89,9 @@ class QuadrantDialog(W.QDialog):
         gate = window.state.gate(window.active_name)
         self.name = W.QLineEdit()
         self.x, self.y = W.QComboBox(), W.QComboBox()
+        detectors = available_detectors(window.state.prepared.sample, window.state.recipe)
         for combo in (self.x, self.y):
-            add_detector_choices(combo, window.state.prepared.sample, window.state.recipe["transforms"])
+            add_detector_choices(combo, window.state.prepared.sample, detectors)
         self.x_cut, self.y_cut = W.QDoubleSpinBox(), W.QDoubleSpinBox()
         for spin in (self.x_cut, self.y_cut):
             spin.setRange(-1e12, 1e12)
@@ -134,7 +136,11 @@ class QuadrantDialog(W.QDialog):
                     raise ValueError("Enter both thresholds based on your controls.")
                 thresholds = []
                 for i, (combo, spin) in enumerate(((self.x, self.x_cut), (self.y, self.y_cut))):
-                    transform = make_transform(window.state.recipe["transforms"][combo.currentData()])
+                    ch = combo.currentData()
+                    spec = window.state.recipe["transforms"].get(ch) or default_transform(
+                        window.state.prepared.sample, ch
+                    )
+                    transform = make_transform(spec)
                     value = (
                         spin.value()
                         if transform is None

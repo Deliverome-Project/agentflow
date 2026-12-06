@@ -8,7 +8,7 @@ from .engine import digest, evaluate, prepare, save_recipe, validate
 from .overrides import effective_recipe
 from .provenance import save_snapshot
 from .transform_edit import retransform
-from .workflow import add_reporter, mark_unreviewed
+from .workflow import add_reporter, default_transform, mark_unreviewed
 from .workspace_state import WorkspaceState
 
 
@@ -167,6 +167,20 @@ class EditorState(WorkspaceState):
         self.invalidate(candidate, name)
         self.apply(candidate)
 
+    def ensure_transforms(self, channels):
+        """Lazily add explicit FlowJo-default transforms for acquired FCS channels."""
+        missing = [
+            c
+            for c in channels
+            if c not in self.recipe["transforms"] and c in self.prepared.sample.pnn_labels
+        ]
+        if not missing:
+            return
+        candidate = copy.deepcopy(self.recipe)
+        for channel in missing:
+            candidate["transforms"][channel] = default_transform(self.prepared.sample, channel)
+        self.apply(candidate, reprepare=True, label=f"add transform {', '.join(missing)}")
+
     def review(self, name):
         candidate = copy.deepcopy(self.recipe)
         if self.sample_scope and self.sample_id:
@@ -177,7 +191,27 @@ class EditorState(WorkspaceState):
             if name in candidate.get("sample_overrides", {}).get(self.sample_id, {}):
                 raise ValueError("Choose This sample only to review this sample exception.")
             next(g for g in candidate["gates"] if g["name"] == name)["reviewed"] = True
-        self.apply(candidate)
+        self.apply(candidate, label="mark reviewed")
+
+    def review_all(self):
+        """Mark all existing gates reviewed in one undoable transaction."""
+        candidate = copy.deepcopy(self.recipe)
+        changed = False
+        if self.sample_scope and self.sample_id:
+            overrides = candidate.setdefault("sample_overrides", {}).setdefault(self.sample_id, {})
+            for gate in self.active_recipe["gates"]:
+                if not gate.get("reviewed"):
+                    overrides.setdefault(gate["name"], {})["reviewed"] = True
+                    changed = True
+        else:
+            sample_overrides = candidate.get("sample_overrides", {}).get(self.sample_id, {})
+            for gate in candidate["gates"]:
+                if gate["name"] not in sample_overrides and not gate.get("reviewed"):
+                    gate["reviewed"] = True
+                    changed = True
+        if changed:
+            self.apply(candidate, label="mark all reviewed")
+        return changed
 
     def rename_population(self, name, new_name):
         """Rename a shared identifier without changing membership or review status."""

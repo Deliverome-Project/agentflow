@@ -13,12 +13,13 @@ from PySide6 import QtWidgets as W
 
 from .channel_names import (
     add_detector_choices,
+    available_detectors,
     channel_annotation,
     channel_label,
     instrument_name,
     select_detector,
 )
-from .desktop import TITLES, GateWindow, button, label
+from .desktop import TITLES, GateWindow, button, label, vdivider
 from .engine import make_transform
 from .plot_views import (
     apply_axes,
@@ -52,7 +53,14 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         self.setMinimumSize(980, 620)
         available = self.screen().availableGeometry()
         self.resize(min(1440, max(980, available.width() - 40)), min(900, max(620, available.height() - 60)))
+        self.header_widget.hide()
+        self.sample_section.hide()
+        self.sidebar_widget.layout().insertWidget(self.sidebar_widget.layout().count() - 1, self.event_label)
         top = W.QHBoxLayout()
+        top.setSpacing(6)
+        top.setContentsMargins(10, 6, 10, 6)
+        top.addWidget(label("agentflow", "brand"))
+        top.addWidget(vdivider())
         analysis_menu = W.QMenu(self)
         analysis_menu.addAction("Open analysis…", self.open_analysis)
         analysis_menu.addAction("Save and keep editing", lambda: self.save_changes(close=False))
@@ -60,19 +68,21 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         analysis_menu.addSeparator()
         analysis_menu.addAction("Rename selected population…", self.rename_population)
         analysis_menu.addAction("Delete selected population…", self.delete_population)
-        self.analysis_menu = analysis_menu
-        self.gates.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
-        self.gates.customContextMenuRequested.connect(self.population_menu)
+        analysis_menu.addAction("Mark all populations reviewed", self.review_all)
+        analysis_menu.addSeparator()
         analysis_menu.addAction("Detectors…", self.detectors_dialog)
         analysis_menu.addAction("Calculate compensation…", self.compensation_wizard)
         analysis_menu.addAction("Check compensation (N×N plots)…", self.compensation_matrix_dialog)
         analysis_menu.addAction("Detector transforms…", lambda: self.transform_dialog())
         analysis_menu.addAction("Pinned controls…", self.pin_dialog)
         analysis_menu.addAction("Reset selected sample exception", self.reset_exception)
+        self.analysis_menu = analysis_menu
+        self.gates.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        self.gates.customContextMenuRequested.connect(self.population_menu)
         analysis_button = W.QPushButton("Analysis")
         analysis_button.setMenu(analysis_menu)
         top.addWidget(analysis_button)
-        top.addWidget(label("SAMPLE"))
+        top.addWidget(label("SAMPLE", "eyebrow"))
         self.sample_choice = W.QComboBox()
         self.sample_choice.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.sample_choice.setMinimumContentsLength(12)
@@ -81,64 +91,76 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         self.sample_choice.currentIndexChanged.connect(self.switch_sample)
         top.addWidget(self.sample_choice, 1)
         self.previous_sample = button("‹", lambda: self.step_sample(-1))
-        self.previous_sample.setToolTip("Previous sample in the comparison group")
+        self.previous_sample.setToolTip("Previous sample in the comparison group (shortcut: [ or ←)")
+        self.previous_sample.setFixedWidth(28)
         self.next_sample = button("›", lambda: self.step_sample(1))
-        self.next_sample.setToolTip("Next sample in the comparison group")
+        self.next_sample.setToolTip("Next sample in the comparison group (shortcut: ] or →)")
+        self.next_sample.setFixedWidth(28)
         top.addWidget(self.previous_sample)
         top.addWidget(self.next_sample)
-        top.addWidget(label("COMPARE"))
+        self.pin_button = button("Pin", self.toggle_pin_current)
+        self.pin_button.setCheckable(True)
+        self.pin_button.setToolTip(
+            "Pin or unpin the current sample as a reference overlay across sample changes (shortcut: P)"
+        )
+        top.addWidget(self.pin_button)
+        top.addWidget(vdivider())
         self.group_choice = W.QComboBox()
         self.group_choice.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.group_choice.setMinimumContentsLength(10)
+        self.group_choice.setMinimumContentsLength(8)
+        self.group_choice.setToolTip("Filter comparison group (does not change edit scope)")
         self.group_choice.addItem("All groups")
         self.group_choice.addItems(sorted({r["group"] for r in records}))
         self.group_choice.currentIndexChanged.connect(self.redraw)
         top.addWidget(self.group_choice)
-        self.overlay = W.QCheckBox("Overlay samples")
+        self.overlay = W.QCheckBox("Overlay")
+        self.overlay.setToolTip("Overlay all samples in the selected group on the active plot")
         self.overlay.toggled.connect(self.redraw)
         top.addWidget(self.overlay)
-        top.addWidget(button("New subpopulation…", self.new_population))
+        top.addWidget(button("+ New gate…", self.new_population))
+        if recipe.get("experiment", {}).get("is_example"):
+            top.addWidget(label("DUMMY / EXAMPLE", "badge"))
         experiment_bar = W.QWidget(objectName="experiment_bar")
         experiment_bar.setLayout(top)
-        top.setContentsMargins(10, 8, 10, 8)
-        self.root_layout.insertWidget(1, experiment_bar)
+        self.root_layout.insertWidget(0, experiment_bar)
         self.scope = label(
             f"Shared recipe · edits apply to all {len(records)} samples in this sheet. Colors identify groups.",
             "muted",
         )
-        self.root_layout.insertWidget(2, self.scope)
-        scopes = W.QHBoxLayout()
-        scopes.addWidget(label("Edit gates for"))
+        self.scope.hide()
+        self.root_layout.insertWidget(1, self.scope)
         self.edit_scope = W.QComboBox()
         self.edit_scope.addItems(["All samples", "This sample only"])
+        self.edit_scope.setToolTip("Choose whether gate edits apply to all samples or only the selected sample")
         self.edit_scope.currentIndexChanged.connect(self.change_scope)
-        scopes.addWidget(self.edit_scope)
-        scopes.addWidget(button("Next draft →", self.next_draft))
         self.focus_plot = W.QCheckBox("Focus plot")
-        self.focus_plot.setToolTip("Hide comparison thumbnails to enlarge the editable plot")
+        self.focus_plot.setToolTip("Hide the overview panel to enlarge the editable plot (shortcut: F)")
         self.focus_plot.toggled.connect(self.toggle_focus)
-        scopes.addWidget(self.focus_plot)
-        scopes.addStretch()
-        scopes.addWidget(button("Save & run experiment…", self.run_analysis, True))
-        self.root_layout.insertLayout(3, scopes)
-        display_panel = W.QWidget()
+        self.parent_button = button("↑ Parent", self.select_parent)
+        self.parent_button.setToolTip("Select the upstream population")
+        self.heading_layout.addWidget(self.parent_button)
+        self.heading_layout.addWidget(self.focus_plot)
+        display_panel = W.QFrame(objectName="display_drawer")
         display_layout = W.QVBoxLayout(display_panel)
-        display_layout.setContentsMargins(0, 0, 0, 0)
+        display_layout.setContentsMargins(8, 6, 8, 6)
+        display_layout.setSpacing(6)
         display_panel.hide()
         self.display_panel = display_panel
-        display_toggle = W.QCheckBox("Plot settings")
-        display_toggle.toggled.connect(display_panel.setVisible)
-        plot_actions = W.QHBoxLayout()
-        plot_actions.addWidget(display_toggle)
-        plot_actions.addStretch()
+        self.display_toggle = W.QPushButton("Display")
+        self.display_toggle.setCheckable(True)
+        self.display_toggle.setToolTip("Plot style, point size, opacity, display scales, and transforms")
+        self.display_toggle.toggled.connect(display_panel.setVisible)
+        self.card_tools_layout.insertWidget(self.card_tools_layout.count() - 2, self.display_toggle)
         self.polygon_button = button("Polygon…", lambda: self.new_population("polygon"))
-        plot_actions.addWidget(button("Scatterplot…", self.scatter_dialog))
-        plot_actions.addWidget(self.polygon_button)
-        ratio_button = button("GFP / Cy5…", self.ratio_dialog)
-        ratio_button.setToolTip("Plot reporter signals and select a numerator / denominator ratio")
-        plot_actions.addWidget(ratio_button)
-        self.main_layout.insertLayout(2, plot_actions)
+        self.polygon_button.setToolTip("Create a new polygon subpopulation")
+        self.drawing_tools_layout.insertWidget(self.drawing_tools_layout.count() - 1, self.polygon_button)
+        self.drawing_tools_layout.addWidget(label("Scope", "muted"))
+        self.drawing_tools_layout.addWidget(self.edit_scope)
+        self.next_draft_button = button("Next draft →", self.next_draft)
+        self.next_draft_button.setToolTip("Jump to the next unreviewed or unfinished population")
+        self.stats_layout.insertWidget(self.stats_layout.count() - 1, self.next_draft_button)
         settings = W.QHBoxLayout()
+        settings.setSpacing(6)
         self.plot_type = W.QComboBox()
         self.plot_type.addItems(["Density dots", "Scatter", "Density", "Contour", "Histogram"])
         self.plot_type.setToolTip(
@@ -149,14 +171,14 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         self.histogram_label = label("Histogram")
         settings.addWidget(self.histogram_label)
         self.histogram_label.hide()
-        self.point_size_label = label("Point size")
+        self.point_size_label = label("Size", "muted")
         settings.addWidget(self.point_size_label)
         self.point_size = W.QSpinBox()
         self.point_size.setRange(1, 35)
         self.point_size.setValue(8)
         self.point_size.valueChanged.connect(self.redraw)
         settings.addWidget(self.point_size)
-        settings.addWidget(label("Opacity"))
+        settings.addWidget(label("Opacity", "muted"))
         self.opacity = W.QSpinBox()
         self.opacity.setRange(10, 100)
         self.opacity.setValue(65)
@@ -167,31 +189,37 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         self.normalization.addItems(["Event counts", "Unit area", "% of peak"])
         self.normalization.currentIndexChanged.connect(self.redraw)
         settings.addWidget(self.normalization)
-        display_layout.addLayout(settings)
         self.range_y = W.QComboBox()
         self.range_y.setObjectName("range_y_channel")
-        add_detector_choices(self.range_y, self.state.prepared.sample, self.state.recipe["transforms"])
+        add_detector_choices(
+            self.range_y,
+            self.state.prepared.sample,
+            available_detectors(self.state.prepared.sample, self.state.recipe),
+        )
         select_detector(self.range_y, recipe.get("display", {}).get("range_y_channel", "SSC-A"))
-        self.range_y.currentIndexChanged.connect(self.redraw)
-        self.range_y_label = label("Threshold plot Y")
-        range_axes = W.QHBoxLayout()
-        range_axes.addWidget(self.range_y_label)
-        range_axes.addWidget(self.range_y)
-        display_layout.addLayout(range_axes)
+        self.range_y.currentIndexChanged.connect(self.change_range_y)
+        self.range_y_label = label("Threshold Y", "muted")
+        settings.addWidget(self.range_y_label)
+        settings.addWidget(self.range_y)
+        settings.addStretch()
+        display_layout.addLayout(settings)
         axes = W.QHBoxLayout()
-        axes.addWidget(label("Display axes"))
+        axes.setSpacing(6)
+        axes.addWidget(label("Axes", "muted"))
         self.x_scale, self.y_scale = W.QComboBox(), W.QComboBox()
         for title, combo in [("X", self.x_scale), ("Y", self.y_scale)]:
-            axes.addWidget(label(title))
+            axes.addWidget(label(title, "muted"))
             combo.addItems(["Recipe scale", "Linear", "Asinh", "Logicle"])
+            combo.setMinimumContentsLength(10)
+            combo.setSizeAdjustPolicy(W.QComboBox.AdjustToContents)
             combo.currentIndexChanged.connect(self.redraw)
             axes.addWidget(combo)
-        axes.addWidget(button("Use gating axes", self.gating_axes))
-        axes.addWidget(button("Axis ranges…", self.axis_ranges_dialog))
+        axes.addWidget(button("Reset axes", self.gating_axes))
+        axes.addWidget(button("Ranges…", self.axis_ranges_dialog))
         transform_button = button("Transform…", lambda: self.transform_dialog())
         transform_button.setToolTip("Edit a detector's recipe transform (logicle T/W/M/A, arcsinh, linear)")
         axes.addWidget(transform_button)
-        self.fit_axes = W.QCheckBox("Fit axes to events")
+        self.fit_axes = W.QCheckBox("Fit to events")
         self.fit_axes.setToolTip(
             "Unchecked (FlowJo-style): each detector keeps a fixed axis from its instrument range and "
             "transform, so plots do not move between samples. Checked: zoom scatter to the central 99% "
@@ -199,29 +227,26 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         )
         self.fit_axes.toggled.connect(self.redraw)
         axes.addWidget(self.fit_axes)
-        self.parent_button = button("↑ Parent", self.select_parent)
-        self.parent_button.setToolTip("Select the upstream population")
-        self.main_layout.takeAt(0)
-        heading = W.QHBoxLayout()
-        heading.addWidget(self.title, 1)
-        heading.addWidget(self.parent_button)
-        self.main_layout.insertLayout(0, heading)
         axes.addStretch()
         display_layout.addLayout(axes)
-        self.main_layout.insertWidget(3, display_panel)
+        self.plot_card_layout.insertWidget(2, display_panel)
         gallery_panel = W.QWidget(objectName="gallery")
         self.gallery_panel = gallery_panel
         gallery_panel.setMinimumWidth(240)
         gallery_layout = W.QVBoxLayout(gallery_panel)
-        gallery_layout.setContentsMargins(10, 12, 10, 8)
-        gallery_layout.addWidget(label("POPULATION OVERVIEW", "eyebrow"))
+        gallery_layout.setContentsMargins(10, 10, 10, 8)
+        gallery_layout.setSpacing(6)
+        gallery_top = W.QHBoxLayout()
+        gallery_top.setSpacing(6)
+        gallery_top.addWidget(label("OVERVIEW", "eyebrow"))
         self.gallery_mode = W.QComboBox()
         self.gallery_mode.addItems(
             ["All populations", "Compare samples", "Plate map", "Ancestry", "Sample MFI"]
         )
         self.gallery_mode.currentIndexChanged.connect(self.request_gallery)
-        self.gallery_mode.setCurrentIndex(4)
-        gallery_layout.addWidget(self.gallery_mode)
+        self.gallery_mode.setCurrentIndex(0)
+        gallery_top.addWidget(self.gallery_mode, 1)
+        gallery_layout.addLayout(gallery_top)
         self.summary_settings = W.QCheckBox("Summary settings")
         self.summary_settings.toggled.connect(self.request_gallery)
         gallery_layout.addWidget(self.summary_settings)
@@ -264,17 +289,21 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         gallery_layout.addWidget(self.plate_metric)
         self.plate_metric.hide()
         paging = W.QHBoxLayout()
-        paging.addWidget(button("‹", lambda: self.gallery_page.setValue(self.gallery_page.value() - 1)))
+        paging.setSpacing(4)
+        self.gallery_range = label("", "muted")
+        self.gallery_range.setWordWrap(True)
+        paging.addWidget(self.gallery_range, 1)
+        prev_page = button("‹", lambda: self.gallery_page.setValue(self.gallery_page.value() - 1))
+        prev_page.setFixedWidth(26)
+        next_page = button("›", lambda: self.gallery_page.setValue(self.gallery_page.value() + 1))
+        next_page.setFixedWidth(26)
+        paging.addWidget(prev_page)
         self.gallery_page = W.QSpinBox()
         self.gallery_page.setMinimum(1)
         self.gallery_page.valueChanged.connect(self.request_gallery)
         self.gallery_page.hide()
         paging.addWidget(self.gallery_page)
-        paging.addWidget(button("›", lambda: self.gallery_page.setValue(self.gallery_page.value() + 1)))
-        self.gallery_range = label("", "muted")
-        self.gallery_range.setWordWrap(True)
-        paging.insertWidget(0, self.gallery_range, 1)
-        paging.addStretch()
+        paging.addWidget(next_page)
         gallery_layout.addLayout(paging)
         self.gallery_mode.setToolTip(
             "Click a plot to select its population or sample. Use arrows for more plots."
@@ -320,10 +349,92 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         self.axis_ranges = {c: list(v) for c, v in display.get("axis_ranges", {}).items()}
         self.fit_axes.setChecked(display.get("fit_axes", False))
         self.ready = True
-        self.gallery_mode.setCurrentText(display.get("gallery_mode", "Sample MFI"))
+        self.gallery_mode.setCurrentText(display.get("gallery_mode", "All populations"))
         self.focus_plot.setChecked(display.get("focus_plot", False))
+        self._install_shortcuts()
         self.show_gate(self.active_name)
         self.init_workspace_tools()
+
+    def _install_shortcuts(self):
+        for key, callback in [
+            ("Ctrl+Up", lambda: self.step_population(-1)),
+            ("Ctrl+Down", lambda: self.step_population(1)),
+        ]:
+            action = QtGui.QAction(self)
+            action.setShortcut(QtGui.QKeySequence(key))
+            action.triggered.connect(callback)
+            self.addAction(action)
+
+    def _typing_in_input(self):
+        focused = W.QApplication.focusWidget()
+        return isinstance(focused, (W.QLineEdit, W.QAbstractSpinBox, W.QTextEdit, W.QPlainTextEdit))
+
+    def keyPressEvent(self, event):
+        if not self._typing_in_input() and not (
+            event.modifiers() & (QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.MetaModifier)
+        ):
+            key = event.key()
+            if key in (QtCore.Qt.Key.Key_Left, QtCore.Qt.Key.Key_BracketLeft):
+                self.step_sample(-1)
+                event.accept()
+                return
+            if key in (QtCore.Qt.Key.Key_Right, QtCore.Qt.Key.Key_BracketRight):
+                self.step_sample(1)
+                event.accept()
+                return
+            if key == QtCore.Qt.Key.Key_R and self.review_button.isEnabled():
+                self.review_next()
+                event.accept()
+                return
+            if key == QtCore.Qt.Key.Key_P:
+                self.pin_button.click()
+                event.accept()
+                return
+            if key == QtCore.Qt.Key.Key_F:
+                self.focus_plot.toggle()
+                event.accept()
+                return
+        super().keyPressEvent(event)
+
+    def step_population(self, delta):
+        if not self.names:
+            return
+        index = self.names.index(self.active_name) if self.active_name in self.names else 0
+        target = index + delta
+        if 0 <= target < len(self.names):
+            self.gates.setCurrentRow(target)
+
+    def toggle_pin_current(self):
+        sample_id = self.record["sample_id"]
+        if sample_id in self.pinned:
+            self.pinned.remove(sample_id)
+        else:
+            self.pinned.add(sample_id)
+        candidate = copy.deepcopy(self.state.recipe)
+        candidate.setdefault("display", {})["pinned_samples"] = sorted(self.pinned)
+        self.state.apply(candidate, label="pin reference" if sample_id in self.pinned else "unpin reference")
+        self._sync_pin_button()
+        self.redraw()
+
+    def _sync_pin_button(self):
+        pinned_here = self.record["sample_id"] in self.pinned
+        self.pin_button.blockSignals(True)
+        self.pin_button.setChecked(pinned_here)
+        count = len(self.pinned)
+        self.pin_button.setText(f"Pinned ({count})" if pinned_here else (f"Pin ({count})" if count else "Pin"))
+        self.pin_button.blockSignals(False)
+
+    def change_range_y(self, *_):
+        if not self.ready:
+            return
+        channel = self.range_y.currentData()
+        if channel and channel not in self.state.recipe["transforms"]:
+            try:
+                self.state.ensure_transforms([channel])
+            except (ValueError, OSError, KeyError, TypeError) as error:
+                self.message.setText(str(error))
+                return
+        self.redraw()
 
     def open_analysis(self):
         from .engine import load_recipe
@@ -415,13 +526,13 @@ class ScreenWindow(WorkspaceTools, GateWindow):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if getattr(self, "ready", False):
-            compact = self.height() < 800
-            self.stack.setMinimumHeight(190 if compact else 360)
+            compact = self.height() < 760
+            self.stack.setMinimumHeight(180 if compact else 320)
             self.help.setVisible(not compact)
             self.canvas.setMinimumHeight(90 if compact else 180)
-            self.main_layout.setSpacing(4 if compact else 6)
-            self.note.setVisible(self.height() >= 900)
-            self.scope.setVisible(self.height() >= 900)
+            self.main_layout.setSpacing(4 if compact else 5)
+            self.note.setVisible(False)
+            self.scope.setVisible(False)
             self.request_gallery()
 
     def eventFilter(self, watched, event):
@@ -518,6 +629,7 @@ class ScreenWindow(WorkspaceTools, GateWindow):
             candidate = copy.deepcopy(self.state.recipe)
             candidate.setdefault("display", {})["pinned_samples"] = sorted(self.pinned)
             self.state.apply(candidate)
+            self._sync_pin_button()
             self.redraw()
 
     def plot_records(self):
@@ -535,8 +647,11 @@ class ScreenWindow(WorkspaceTools, GateWindow):
             prepared, _ = self.session.get(self.record, self.state.recipe)
             self.state.prepared = prepared
             self.sample_label.setText(self.record["sample_id"] + "\n" + self.record["group"])
-            self.event_label.setText(f"{prepared.sample.event_count:,} acquired events")
-            self.event_label.setToolTip(instrument_name(prepared.sample))
+            self.event_label.setText(f"{prepared.sample.event_count:,} events")
+            self.event_label.setToolTip(
+                f"{self.record['sample_id']} · {self.record['group']}\n{instrument_name(prepared.sample)}"
+            )
+            self._sync_pin_button()
             for combo in (self.range_y, self.summary_detector):
                 for i in range(combo.count()):
                     channel = combo.itemData(i)
@@ -851,6 +966,9 @@ class ScreenWindow(WorkspaceTools, GateWindow):
             elif self.gallery_mode.currentIndex() == 1 and gate:
                 population = gate["name"] if gate["kind"] == "boolean" else gate["parent"]
                 detector = tuple(self.display_channels(gate))
+                if not self.fit_axes.isChecked():
+                    start = (self.gallery_page.value() - 1) * 4
+                    records = records[start : start + 4]
             else:
                 self.update_gallery()
                 return
@@ -1019,8 +1137,14 @@ class ScreenWindow(WorkspaceTools, GateWindow):
                 ax.text(0.05, 0.5, str(error), transform=ax.transAxes, wrap=True, fontsize=8)
         if compare:
             # Fixed cell geometry across pages, including the partly filled final page.
+            narrow = self.gallery_canvas.width() < 320
             self.gallery_figure.subplots_adjust(
-                left=0.18, right=0.98, bottom=0.17, top=0.83, wspace=0.65, hspace=0.95
+                left=0.22 if narrow else 0.16,
+                right=0.97,
+                bottom=0.14,
+                top=0.86,
+                wspace=0.58 if narrow else 0.44,
+                hspace=0.78 if narrow else 0.65,
             )
         else:
             self.gallery_figure.tight_layout(pad=0.8, h_pad=1.2, w_pad=0.8)
@@ -1321,6 +1445,7 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         try:
             self.state.travel(redo)
             self.pinned = set(self.state.recipe.get("display", {}).get("pinned_samples", []))
+            self._sync_pin_button()
             self.rebuild(self.active_name)
         except (ValueError, OSError, KeyError) as error:
             self.message.setText(str(error))
@@ -1361,8 +1486,9 @@ class ScreenWindow(WorkspaceTools, GateWindow):
         name.setObjectName("ratio_name")
         numerator, denominator, parent = W.QComboBox(), W.QComboBox(), W.QComboBox()
         roles = self.state.recipe.get("channel_roles", {})
+        channels = available_detectors(self.state.prepared.sample, self.state.recipe)
         for combo, role, index in [(numerator, "gfp", 0), (denominator, "cy5", 1)]:
-            add_detector_choices(combo, self.state.prepared.sample, self.state.recipe["transforms"])
+            add_detector_choices(combo, self.state.prepared.sample, channels)
             select_detector(
                 combo, existing["channels"][index] if existing else roles.get(role, {}).get("detector", "")
             )
@@ -1420,6 +1546,7 @@ class ScreenWindow(WorkspaceTools, GateWindow):
                     "reviewed": False,
                 }
                 candidate = copy.deepcopy(self.state.recipe)
+                reprepare = self.state._ensure_candidate_transforms(candidate, gate["channels"])
                 if existing:
                     candidate["gates"][
                         next(i for i, g in enumerate(candidate["gates"]) if g["name"] == existing["name"])
@@ -1428,7 +1555,7 @@ class ScreenWindow(WorkspaceTools, GateWindow):
                     gate["reviewed"] = True
                 else:
                     candidate["gates"].append(gate)
-                self.state.apply(candidate)
+                self.state.apply(candidate, reprepare=reprepare)
                 self.rebuild(gate["name"])
                 self.plot_type.setCurrentText("Scatter")
                 dialog.accept()
@@ -1507,8 +1634,9 @@ class ScreenWindow(WorkspaceTools, GateWindow):
             ("gate_kind", kind),
         ]:
             widget.setObjectName(identifier)
+        detectors = available_detectors(self.state.prepared.sample, self.state.recipe)
         for combo in [x, y]:
-            add_detector_choices(combo, self.state.prepared.sample, self.state.recipe["transforms"])
+            add_detector_choices(combo, self.state.prepared.sample, detectors)
         select_detector(x, active["channels"][0])
         select_detector(y, active["channels"][-1])
         if x.currentText() == y.currentText() and y.count() > 1:
@@ -1585,12 +1713,15 @@ class ScreenWindow(WorkspaceTools, GateWindow):
                     dialog.accept()
                     return
                 candidate = copy.deepcopy(self.state.recipe)
+                reprepare = self.state._ensure_candidate_transforms(
+                    candidate, [x.currentData(), y.currentData()]
+                )
                 candidate["gates"].append({
                     "name": name.text().strip(), "parent": parent.currentText(), "kind": "boolean",
                     "channels": [x.currentData(), y.currentData()], "reviewed": False,
                     "operation": operation.currentText(), "references": [left.currentText(), right.currentText()],
                 })
-                self.state.apply(candidate, label="create combined population")
+                self.state.apply(candidate, reprepare=reprepare, label="create combined population")
                 self.rebuild(name.text().strip())
                 dialog.accept()
             except (ValueError, KeyError, TypeError) as error:

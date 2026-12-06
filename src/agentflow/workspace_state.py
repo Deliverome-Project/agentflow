@@ -25,15 +25,29 @@ class WorkspaceState:
     def draft(self, name):
         return next((g for g in self.recipe.get("draft_gates", []) if g["name"] == name), None)
 
+    def _ensure_candidate_transforms(self, candidate, channels):
+        from .workflow import default_transform
+
+        sample = getattr(getattr(self, "prepared", None), "sample", None)
+        if sample is None:
+            return False
+        added = False
+        for channel in channels:
+            if channel not in candidate["transforms"] and channel in sample.pnn_labels:
+                candidate["transforms"][channel] = default_transform(sample, channel)
+                added = True
+        return added
+
     def add_draft(self, name, parent, channels, kind="rectangle"):
         if self.sample_scope:
             raise ValueError("Population structure is shared. Select All samples to create a population.")
         candidate = copy.deepcopy(self.recipe)
+        reprepare = self._ensure_candidate_transforms(candidate, channels)
         candidate["version"] = 2
         candidate.setdefault("draft_gates", []).append(
             {"name": name.strip(), "parent": parent, "channels": channels, "kind": kind}
         )
-        self.apply(candidate, label="create unfinished population")
+        self.apply(candidate, reprepare=reprepare, label="create unfinished population")
 
     def draft_type(self, name, kind, channels=None):
         if self.sample_scope:
@@ -41,9 +55,11 @@ class WorkspaceState:
         candidate = copy.deepcopy(self.recipe)
         draft = next(g for g in candidate["draft_gates"] if g["name"] == name)
         draft["kind"] = kind
+        reprepare = False
         if channels is not None:
+            reprepare = self._ensure_candidate_transforms(candidate, channels)
             draft["channels"] = channels
-        self.apply(candidate, label="choose drawing tool")
+        self.apply(candidate, reprepare=reprepare, label="choose drawing tool")
 
     def complete_draft(self, name, geometry):
         candidate = copy.deepcopy(self.recipe)
@@ -62,6 +78,7 @@ class WorkspaceState:
         if not prefix.strip():
             raise ValueError("Give the quadrant populations a name.")
         candidate = copy.deepcopy(self.recipe)
+        reprepare = self._ensure_candidate_transforms(candidate, channels)
         candidate["version"] = 2
         for suffix, bounds in zip(
             ("--", "+-", "-+", "++"),
@@ -78,7 +95,7 @@ class WorkspaceState:
                     "reviewed": False,
                 }
             )
-        self.apply(candidate, label="create four quadrants")
+        self.apply(candidate, reprepare=reprepare, label="create four quadrants")
 
     def move_quadrants(self, name, x, y):
         gate = self.gate(name)

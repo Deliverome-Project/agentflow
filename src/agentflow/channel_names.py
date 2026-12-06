@@ -88,6 +88,17 @@ def channel_label(sample, detector):
     return detector if name == detector else f"{name} · {detector}"
 
 
+def available_detectors(sample, recipe):
+    """Return recipe detectors first, followed by any other non-Time acquired detectors."""
+    configured = list(recipe.get("transforms", {}))
+    extras = [
+        c
+        for c in getattr(sample, "pnn_labels", [])
+        if c not in configured and c.lower() != "time"
+    ]
+    return configured + extras
+
+
 def add_detector_choices(combo, sample, channels):
     """Qt-compatible adapter with no GUI import; item data always holds raw IDs."""
     for channel in channels:

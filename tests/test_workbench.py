@@ -838,7 +838,8 @@ def test_delete_population_cascade_cancel_undo_and_save(window, monkeypatch):
 
 
 def test_sample_mfi_default_uses_metadata_and_untransformed_signal(window):
-    assert window.gallery_mode.currentText() == "Sample MFI"
+    assert window.gallery_mode.currentText() == "All populations"
+    window.gallery_mode.setCurrentText("Sample MFI")
     window.summary_detector.setCurrentIndex(0)
     table = window.sample_summary_table()
     assert len(table) == len(window.records)
@@ -874,6 +875,7 @@ def test_scatter_limits_resist_outliers_without_changing_data():
 
 def test_summary_shows_30_samples_and_refreshes_after_gate_edit(window):
     # Distinct sample IDs may legitimately refer to reused synthetic data.
+    window.gallery_mode.setCurrentText("Sample MFI")
     window.records = [
         dict(window.records[0], sample_id=f"S{i}", condition=f"Condition {i}") for i in range(30)
     ]
@@ -1216,3 +1218,78 @@ def test_unfinished_run_and_summary_export_stop_before_file_dialog(window, monke
     assert "not drawn" in window.message.text()
     window.export_sample_summary()
     assert "not drawn" in window.message.text()
+
+
+def test_review_all_one_click_pin_and_keyboard_shortcuts(window):
+    from PySide6.QtTest import QTest
+
+    assert any(not g.get("reviewed") for g in window.state.recipe["gates"])
+    assert window.review_all_button.isEnabled()
+    assert not window.unreviewed_pill.isHidden()
+    window.review_all_button.click()
+    assert all(g.get("reviewed") for g in window.state.recipe["gates"])
+    assert window.unreviewed_pill.isHidden()
+    window.travel(False)
+    assert any(not g.get("reviewed") for g in window.state.recipe["gates"])
+
+    # 1-click Pin button pins and unpins current sample and persists to display.
+    window.pin_button.click()
+    assert window.record["sample_id"] in window.pinned
+    assert window.pin_button.isChecked()
+    assert window.state.recipe["display"]["pinned_samples"] == [window.record["sample_id"]]
+    window.pin_button.click()
+    assert window.record["sample_id"] not in window.pinned
+    assert not window.pin_button.isChecked()
+
+    # Keyboard shortcuts step samples, toggle pin/focus, and ignore typing in inputs.
+    window.canvas.setFocus()
+    QTest.keyClick(window, QtCore.Qt.Key.Key_BracketRight)
+    assert window.record["sample_id"] == "DUMMY-2"
+    QTest.keyClick(window, QtCore.Qt.Key.Key_BracketLeft)
+    assert window.record["sample_id"] == "DUMMY-1"
+    QTest.keyClick(window, QtCore.Qt.Key.Key_F)
+    assert window.focus_plot.isChecked()
+    QTest.keyClick(window, QtCore.Qt.Key.Key_F)
+    assert not window.focus_plot.isChecked()
+    window.upper.setFocus()
+    QTest.keyClick(window, QtCore.Qt.Key.Key_BracketRight)
+    assert window.record["sample_id"] == "DUMMY-1"
+
+
+def test_lazy_detector_choices_include_unconfigured_acquired_channels(window, monkeypatch):
+    # Remove an acquired fluorescence detector from transforms; it should still be selectable.
+    candidate = copy.deepcopy(window.state.recipe)
+    candidate["gates"] = [g for g in candidate["gates"] if "RL1-A" not in g["channels"]]
+    candidate["transforms"].pop("RL1-A", None)
+    window.state.apply(candidate, reprepare=True)
+    window.rebuild("live")
+    assert "RL1-A" not in window.state.recipe["transforms"]
+    monkeypatch.setattr(W.QInputDialog, "getItem", lambda *a, **k: ("RL1-A", True))
+    window.axis_picked(SimpleNamespace(artist=window.ax.xaxis.label))
+    assert "RL1-A" in window.state.recipe["transforms"]
+    assert window.display_channels(window.state.gate("live"))[0] == "RL1-A"
+
+
+def test_launcher_detects_gates_yaml_and_tracks_recent(window, demo, tmp_path, monkeypatch):
+    import pandas as pd
+
+    from agentflow.launcher import Launcher
+    from agentflow.recipes import save_recipe
+
+    folder = tmp_path / "gates-project"
+    folder.mkdir()
+    save_recipe(folder / "gates.yaml", window.state.recipe)
+    pd.DataFrame(read_samples(demo / "workflow/samples.csv")).to_csv(folder / "samples.csv", index=False)
+    recent_file = tmp_path / "recent.json"
+    monkeypatch.setattr(W.QFileDialog, "getExistingDirectory", lambda *a: str(folder))
+    launcher = Launcher(recent_path=recent_file)
+    launcher.open_folder()
+    assert launcher.selection[0].name == "gates.yaml"
+    launcher.close()
+
+    reopened = Launcher(recent_path=recent_file)
+    assert reopened.recent_list.count() == 1
+    assert "gates.yaml" in reopened.recent_list.item(0).text()
+    reopened._open_recent_item(reopened.recent_list.item(0))
+    assert reopened.selection[0] == (folder / "gates.yaml").resolve()
+    reopened.close()
