@@ -76,6 +76,23 @@ def recipe_json_schema() -> dict:
             },
             {
                 "type": "object",
+                "required": ["name", "parent", "kind", "channels", "center", "radii", "angle"],
+                "properties": {
+                    **base_gate_props,
+                    "kind": {"const": "ellipse"},
+                    "channels": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2},
+                    "center": point_2d,
+                    "radii": {
+                        "type": "array",
+                        "items": {"type": "number", "exclusiveMinimum": 0},
+                        "minItems": 2,
+                        "maxItems": 2,
+                    },
+                    "angle": {"type": "number"},
+                },
+            },
+            {
+                "type": "object",
                 "required": ["name", "parent", "kind", "channels", "bounds"],
                 "properties": {
                     **base_gate_props,
@@ -126,6 +143,22 @@ def recipe_json_schema() -> dict:
                     "channels": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2},
                     "operation": {"enum": ["and", "or"]},
                     "references": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+                },
+            },
+            {
+                "type": "object",
+                "required": ["name", "parent", "kind", "channels", "operation", "references"],
+                "properties": {
+                    **base_gate_props,
+                    "kind": {"const": "boolean"},
+                    "channels": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2},
+                    "operation": {"const": "not"},
+                    "references": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "maxItems": 1,
+                    },
                 },
             },
         ]

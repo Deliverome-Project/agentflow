@@ -24,8 +24,15 @@ def validate_overrides(recipe):
         for name, change in changes.items():
             if name not in gates or not isinstance(change, dict):
                 raise ValueError("Override names must identify existing gates")
-            key = "vertices" if gates[name]["kind"] == "polygon" else "bounds"
-            allowed = {"reviewed"} if gates[name]["kind"] == "boolean" else {key, "reviewed"}
+            kind = gates[name]["kind"]
+            if kind == "boolean":
+                allowed = {"reviewed"}
+            elif kind == "ellipse":
+                allowed = {"center", "radii", "angle", "reviewed"}
+            elif kind == "polygon":
+                allowed = {"vertices", "reviewed"}
+            else:
+                allowed = {"bounds", "reviewed"}
             if not change or not set(change) <= allowed:
                 raise ValueError("Overrides may change only geometry and review status")
             if "reviewed" in change and not isinstance(change["reviewed"], bool):

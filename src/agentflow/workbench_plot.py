@@ -290,7 +290,9 @@ class WorkbenchPlotMixin:
         self.y_scale.setEnabled(len(self.display_channels(gate)) == 2)
         exceptions = self.state.recipe.get("sample_overrides", {}).get(self.record["sample_id"], {})
         scope = self.record["sample_id"] if self.state.sample_scope else f"all {len(self.records)} samples"
-        geometry_exception = any(k in exceptions.get(gate["name"], {}) for k in ("bounds", "vertices"))
+        geometry_exception = any(
+            k in exceptions.get(gate["name"], {}) for k in ("bounds", "vertices", "center", "radii", "angle")
+        )
         if geometry_exception and not self.state.sample_scope:
             if self.selector:
                 self.selector.set_active(False)
@@ -304,7 +306,7 @@ class WorkbenchPlotMixin:
         self.gate_type.setEnabled(
             not self.state.sample_scope
             and not gate.get("split_group")
-            and gate["kind"] in {"rectangle", "polygon", "range"}
+            and gate["kind"] in {"rectangle", "polygon", "ellipse", "range"}
         )
         self.review_button.setEnabled(self.state.sample_scope or gate["name"] not in exceptions)
         badge = " · Sample-specific geometry/review" if gate["name"] in exceptions else ""
@@ -346,7 +348,7 @@ class WorkbenchPlotMixin:
         self.canvas.draw_idle()
 
     def polygon_preview(self, gate):
-        if not gate or gate["kind"] != "polygon":
+        if not gate or gate["kind"] not in {"polygon", "ellipse"}:
             return False
         for channel, combo in zip(gate["channels"], [self.x_scale, self.y_scale], strict=False):
             mode = ["recipe", "linear", "asinh", "logicle"][combo.currentIndex()]

@@ -113,9 +113,25 @@ class WorkbenchPopulationDialogsMixin:
             return
         menu = W.QMenu(self)
         menu.addAction("New subpopulation…", self.new_population)
+        menu.addAction("Create NOT gate (invert)…", self.new_not_gate)
         menu.addAction("Rename population…", self.rename_population)
         menu.addAction("Delete population…", self.delete_population)
         menu.exec(self.gates.viewport().mapToGlobal(position))
+
+    def new_not_gate(self):
+        """Open the population dialog pre-filled to invert the selected population."""
+        active = self.state.gate(self.active_name)
+        if active is None:
+            self.message.setText("Select a completed population to invert with a NOT gate.")
+            return
+        self.new_population(
+            preferred_kind="boolean",
+            preferred_channels=active["channels"] if len(active["channels"]) == 2 else None,
+            parent_name=active["parent"],
+            preferred_operation="not",
+            preferred_reference=active["name"],
+            preferred_name=f"not_{active['name']}",
+        )
 
     def delete_population(self):
         try:
@@ -142,7 +158,16 @@ class WorkbenchPopulationDialogsMixin:
         except (ValueError, KeyError) as error:
             self.message.setText(str(error))
 
-    def new_population(self, preferred_kind=None, preferred_channels=None, parent_name=None):
+    def new_population(
+        self,
+        preferred_kind=None,
+        preferred_channels=None,
+        parent_name=None,
+        *,
+        preferred_operation=None,
+        preferred_reference=None,
+        preferred_name=None,
+    ):
         active = self.state.gate(self.active_name)
         if active is None:
             self.message.setText("Draw this population before adding children.")
@@ -151,6 +176,8 @@ class WorkbenchPopulationDialogsMixin:
         dialog.setWindowTitle("Add population")
         form = W.QFormLayout(dialog)
         name, x, y, parent, kind = W.QLineEdit(), W.QComboBox(), W.QComboBox(), W.QComboBox(), W.QComboBox()
+        if preferred_name:
+            name.setText(preferred_name)
         for identifier, widget in [
             ("population_name", name),
             ("x_detector", x),
@@ -188,7 +215,7 @@ class WorkbenchPopulationDialogsMixin:
             relationship.setCurrentIndex(2)
             parent.setCurrentText(parent_name)
         form.addRow("Create as", relationship)
-        kind.addItems(["Choose in plot", "rectangle", "polygon", "range", "boolean"])
+        kind.addItems(["Choose in plot", "rectangle", "polygon", "ellipse", "range", "boolean"])
         for title, field in [
             ("Name", name),
             ("Parent population", parent),
@@ -202,9 +229,15 @@ class WorkbenchPopulationDialogsMixin:
             field.addItems([g["name"] for g in self.state.recipe["gates"]])
         left.setObjectName("left_population")
         right.setObjectName("right_population")
-        left.setCurrentText("gfp")
+        operation.setObjectName("boolean_operation")
+        if preferred_reference and left.findText(preferred_reference) >= 0:
+            left.setCurrentText(preferred_reference)
+        else:
+            left.setCurrentText("gfp")
         right.setCurrentText("mscarlet")
-        operation.addItems(["and", "or"])
+        operation.addItems(["and", "or", "not"])
+        if preferred_operation and operation.findText(preferred_operation) >= 0:
+            operation.setCurrentText(preferred_operation)
         for title, field in [
             ("First population", left),
             ("Combine with", operation),
@@ -212,11 +245,19 @@ class WorkbenchPopulationDialogsMixin:
         ]:
             form.addRow(title, field)
             form.setRowVisible(field, False)
-        kind.currentTextChanged.connect(
-            lambda text: [form.setRowVisible(field, text == "boolean") for field in [left, right, operation]]
-        )
-        kind.currentTextChanged.connect(lambda text: form.setRowVisible(y, text != "range"))
+
+        def sync_boolean_rows(*_):
+            is_bool = kind.currentText() == "boolean"
+            is_not = operation.currentText() == "not"
+            form.setRowVisible(left, is_bool)
+            form.setRowVisible(operation, is_bool)
+            form.setRowVisible(right, is_bool and not is_not)
+            form.setRowVisible(y, kind.currentText() != "range")
+
+        kind.currentTextChanged.connect(sync_boolean_rows)
+        operation.currentTextChanged.connect(sync_boolean_rows)
         kind.setCurrentText(preferred_kind if isinstance(preferred_kind, str) else "Choose in plot")
+        sync_boolean_rows()
         message = label(
             "Name the population and choose its parent and detectors. Then choose a tool and draw "
             "in the plot. No count is assigned until drawing is finished. You can save unfinished "
@@ -244,6 +285,8 @@ class WorkbenchPopulationDialogsMixin:
                 reprepare = self.state._ensure_candidate_transforms(
                     candidate, [x.currentData(), y.currentData()]
                 )
+                op = operation.currentText()
+                refs = [left.currentText()] if op == "not" else [left.currentText(), right.currentText()]
                 candidate["gates"].append(
                     {
                         "name": name.text().strip(),
@@ -251,11 +294,15 @@ class WorkbenchPopulationDialogsMixin:
                         "kind": "boolean",
                         "channels": [x.currentData(), y.currentData()],
                         "reviewed": False,
-                        "operation": operation.currentText(),
-                        "references": [left.currentText(), right.currentText()],
+                        "operation": op,
+                        "references": refs,
                     }
                 )
-                self.state.apply(candidate, reprepare=reprepare, label="create combined population")
+                self.state.apply(
+                    candidate,
+                    reprepare=reprepare,
+                    label="create NOT population" if op == "not" else "create combined population",
+                )
                 self.rebuild(name.text().strip())
                 dialog.accept()
             except (ValueError, KeyError, TypeError) as error:

@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 
 from .compensation import load_matrix
+from .ellipse import ellipse_bounds
+from .ellipse_selector import ELLIPSE_HELP, GateEllipseSelector
 from .engine import digest, evaluate, prepare, save_recipe, validate
 from .gate_selectors import POLYGON_HELP, GatePolygonSelector
 from .plots import draw_population
@@ -159,6 +161,15 @@ class GateEditor:
             self.selector = GatePolygonSelector(self.ax, self.polygon_changed, useblit=True)
             self.selector.verts = self.gate["vertices"]
             self.detail.set_text(POLYGON_HELP)
+        elif kind == "ellipse":
+            x0, x1, y0, y1 = ellipse_bounds(
+                self.gate["center"], self.gate["radii"], self.gate["angle"]
+            )
+            self.ax.update_datalim([[x0, y0], [x1, y1]])
+            self.ax.autoscale_view()
+            self.selector = GateEllipseSelector(self.ax, self.ellipse_changed, interactive=True)
+            self.selector.set_ellipse(self.gate["center"], self.gate["radii"], self.gate["angle"])
+            self.detail.set_text(ELLIPSE_HELP)
         elif kind == "rectangle":
             x0, x1, y0, y1 = self.gate["bounds"]
             self.ax.update_datalim([[x0, y0], [x1, y1]])
@@ -211,6 +222,12 @@ class GateEditor:
     def polygon_changed(self, vertices):
         self._remember()
         self.gate["vertices"] = [[float(x), float(y)] for x, y in vertices]
+        mark_unreviewed(self.recipe, self.gate["name"])
+        self.refresh()
+
+    def ellipse_changed(self, spec):
+        self._remember()
+        self.gate.update(spec)
         mark_unreviewed(self.recipe, self.gate["name"])
         self.refresh()
 
@@ -322,16 +339,22 @@ class GateEditor:
             # Public selector properties capture mouse edits; untouched range
             # bounds retain null/unbounded endpoints rather than clipping them.
             if self.gate is not None and self.selector is not None:
-                key = "vertices" if self.gate["kind"] == "polygon" else "bounds"
-                if self.gate["kind"] == "polygon":
-                    value = [list(point) for point in self.selector.verts]
-                elif self.gate["kind"] == "rectangle":
-                    value = list(self.selector.extents)
+                if self.gate["kind"] == "ellipse":
+                    spec = self.selector.ellipse
+                    if spec and any(self.gate[k] != spec[k] for k in ("center", "radii", "angle")):
+                        mark_unreviewed(self.recipe, self.gate["name"])
+                        self.gate.update(spec)
                 else:
-                    value = self.gate["bounds"]
-                if value != self.gate[key]:
-                    mark_unreviewed(self.recipe, self.gate["name"])
-                self.gate[key] = value
+                    key = "vertices" if self.gate["kind"] == "polygon" else "bounds"
+                    if self.gate["kind"] == "polygon":
+                        value = [list(point) for point in self.selector.verts]
+                    elif self.gate["kind"] == "rectangle":
+                        value = list(self.selector.extents)
+                    else:
+                        value = self.gate["bounds"]
+                    if value != self.gate[key]:
+                        mark_unreviewed(self.recipe, self.gate["name"])
+                    self.gate[key] = value
             current = digest(self.path) if self.path.exists() else None
             if current != self.original_hash:
                 raise ValueError("Recipe changed on disk. Cancel and reopen to avoid losing edits.")

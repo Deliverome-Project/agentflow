@@ -7,6 +7,7 @@ from PySide6 import QtWidgets as W
 from .channel_names import channel_label
 from .compensation import load_matrix, load_matrix_from_recipe
 from .desktop_chrome import button, label
+from .ellipse_selector import GateEllipseSelector
 from .gate_selectors import POLYGON_HELP as SELECTOR_POLYGON_HELP
 from .gate_selectors import GatePolygonSelector
 
@@ -102,7 +103,7 @@ class GateWindowActionsMixin:
             self.selector.clear()
             instruction = "Click points, then the first point to finish."
         else:
-            if isinstance(self.selector, (RectangleSelector, SpanSelector)):
+            if isinstance(self.selector, (RectangleSelector, SpanSelector, GateEllipseSelector)):
                 self.selector.clear()
             instruction = "Drag to draw a replacement gate."
         self.help.setText(instruction + " Counts keep the previous boundary until you finish.")
@@ -120,6 +121,12 @@ class GateWindowActionsMixin:
             ),
             False,
         )
+
+    def ellipse(self, spec):
+        if self.state.draft(self.active_name):
+            self.finish_drawing(spec)
+            return
+        self.perform(lambda: self.state.geometry_patch(self.active_name, spec), False)
 
     def rectangle(self, _press, _release):
         if self.state.draft(self.active_name):

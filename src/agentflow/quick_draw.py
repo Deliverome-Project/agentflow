@@ -13,6 +13,7 @@ from PySide6 import QtWidgets as W
 
 from .channel_names import add_detector_choices, available_detectors, channel_label, select_detector
 from .desktop import button, label
+from .ellipse_selector import GateEllipseSelector
 from .engine import prepare
 from .gate_selectors import GatePolygonSelector
 from .plot_views import apply_axes, draw_events, fixed_limits, scatter_limits, set_limits
@@ -22,6 +23,7 @@ from .workflow import default_transform
 
 QUICK_MODES = [
     ("Polygon", "polygon"),
+    ("Ellipse", "ellipse"),
     ("Rectangle", "rectangle"),
     ("Threshold ≥ (positive)", "threshold_above"),
     ("Threshold ≤ (negative)", "threshold_below"),
@@ -175,6 +177,9 @@ class QuickDraw:
         elif mode == "polygon":
             self.qd_name.setPlaceholderText("Name (e.g. singlets or live)")
             self.qd_hint.setText("Click vertices; double-click or click first point to finish.")
+        elif mode == "ellipse":
+            self.qd_name.setPlaceholderText("Name (e.g. cells or singlets)")
+            self.qd_hint.setText("Drag an ellipse directly on the plot; rotate/resize handles after drawing.")
         else:
             self.qd_name.setPlaceholderText("Name (e.g. mScarlet+)")
             self.qd_hint.setText("Drag a rectangle directly on the plot.")
@@ -224,6 +229,14 @@ class QuickDraw:
                 props={"color": CORAL, "linewidth": 2},
                 handle_props={"markerfacecolor": "white", "markeredgecolor": BERRY, "markersize": 8},
                 grab_range=15,
+            )
+        elif mode == "ellipse":
+            self.selector = GateEllipseSelector(
+                self.ax,
+                self._qd_commit_ellipse,
+                interactive=False,
+                edgecolor=BERRY,
+                facecolor=CORAL,
             )
         elif mode == "rectangle":
             self.selector = RectangleSelector(
@@ -319,6 +332,32 @@ class QuickDraw:
             )
             self._qd_finish(name)
             self.message.setText(f"Created {name} · Undo is available.")
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            self.message.setText(str(error))
+            self._qd_refresh()
+
+    def _qd_commit_ellipse(self, spec):
+        if not self._quick_draw_active:
+            return
+        parent = self.qd_parent.currentText()
+        x_ch, y_ch = self.qd_x.currentData(), self.qd_y.currentData()
+        name = self._qd_resolve_name("ellipse", x_ch)
+        if not name:
+            self._qd_refresh()
+            return
+        try:
+            self.state.add_gate(
+                {
+                    "name": name,
+                    "parent": parent,
+                    "kind": "ellipse",
+                    "channels": [x_ch, y_ch],
+                    **spec,
+                    "reviewed": True,
+                }
+            )
+            self._qd_finish(name)
+            self.message.setText(f"Created {name} · Drag axis handles to resize or outer knob to rotate.")
         except (ValueError, KeyError, TypeError, OSError) as error:
             self.message.setText(str(error))
             self._qd_refresh()

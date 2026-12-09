@@ -55,6 +55,14 @@ def _gate_geometry_summary(old_g: dict, new_g: dict) -> list[str]:
             notes.append(f"vertices moved (max Δ={shift:.4g})")
         else:
             notes.append(f"vertices: {len(old_v)} → {len(new_v)} pts")
+    if (
+        old_g.get("center") != new_g.get("center")
+        or old_g.get("radii") != new_g.get("radii")
+        or old_g.get("angle") != new_g.get("angle")
+    ):
+        notes.append(
+            f"ellipse: center={new_g.get('center')}, radii={new_g.get('radii')}, angle={new_g.get('angle')}"
+        )
     if old_g.get("operation") != new_g.get("operation") or old_g.get("references") != new_g.get("references"):
         notes.append("boolean definition changed")
     if old_g.get("denominator_min") != new_g.get("denominator_min"):
