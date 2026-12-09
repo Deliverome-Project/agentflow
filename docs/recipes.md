@@ -30,12 +30,15 @@ affected gates afterwards; the editor marks them unreviewed.
 | Kind | Channels | Shape |
 |---|---|---|
 | polygon | two | `vertices: [[x,y], ...]`, at least three noncollinear vertices |
+| ellipse | two | `center: [cx,cy]`, `radii: [rx,ry]` (positive semi-axes), `angle` (degrees CCW) |
 | rectangle | two | `bounds: [xmin,xmax,ymin,ymax]` |
 | range | one | `bounds: [min,max]`; either endpoint may be `null` for unbounded |
 
 Range and rectangle lower bounds are inclusive, upper bounds exclusive. Polygon
-membership uses FlowKit's native winding algorithm. Empty parents produce zero
-child events and an undefined percentage of parent.
+membership uses FlowKit's native winding algorithm, and ellipse membership uses
+FlowKit's native `EllipsoidGate` (Mahalanobis distance ≤ 1 with covariance
+`R diag(rx², ry²) Rᵀ`). Empty parents produce zero child events and an undefined
+percentage of parent.
 
 Compensation `mode` is `none`, `fcs`, or `matrix`. Matrix mode requires unique
 `detectors` and square finite `values`; diagonal 1, fractions, source rows and
@@ -56,14 +59,23 @@ must decide when results are suitable for experimental conclusions. `is_example`
 remains true after review; changing a gate does not promote a dummy experiment.
 
 
-AND/OR co-expression gates reference earlier populations. `channels` specifies the
-2D view; the native Boolean operation determines membership, within `parent`.
-Changing a referenced gate invalidates review of the combination.
+Boolean (`and`, `or`, `not`) gates reference earlier populations. `and` / `or`
+require at least two distinct references; `not` requires exactly one reference and
+returns parent events outside that population (matching Sony software NOT gates
+and GatingML 2.0). `channels` specifies the 2D view; the native FlowKit Boolean
+operation determines membership within `parent`. Changing a referenced gate
+invalidates review of the boolean gate.
 
 ```json
 {"name":"double_positive", "parent":"live", "kind":"boolean",
  "operation":"and", "references":["gfp","mscarlet"],
  "channels":["BL1-A","YL2-A"], "reviewed":false}
+```
+
+```json
+{"name":"not_dead", "parent":"singlets", "kind":"boolean",
+ "operation":"not", "references":["dead"],
+ "channels":["BL1-A","SSC-A"], "reviewed":false}
 ```
 
 

@@ -21,6 +21,8 @@ from .desktop_chrome import (
 )
 from .draft_editor import DraftEditor
 from .editor_state import EditorState
+from .ellipse import ellipse_bounds
+from .ellipse_selector import ELLIPSE_HELP, GateEllipseSelector
 from .gate_selectors import GatePolygonSelector
 from .plots import draw_population
 from .recovery_editor import RecoveryEditor
@@ -130,7 +132,7 @@ class GateWindow(GateWindowActionsMixin, DraftEditor, RecoveryEditor, W.QMainWin
         if self.state.draft(name):
             self.show_draft(name)
             return
-        editable = bool(gate and gate["kind"] in {"rectangle", "polygon", "range"})
+        editable = bool(gate and gate["kind"] in {"rectangle", "polygon", "ellipse", "range"})
         is_split = bool(gate and gate.get("split_group"))
         self.gate_type.setEnabled(editable and not is_split)
         self.gate_type.setPlaceholderText(gate["kind"] if gate else "Not assigned")
@@ -215,6 +217,20 @@ class GateWindow(GateWindowActionsMixin, DraftEditor, RecoveryEditor, W.QMainWin
             )
             self.selector.verts = gate["vertices"]
             return POLYGON_HELP
+        if kind == "ellipse":
+            x0, x1, y0, y1 = ellipse_bounds(gate["center"], gate["radii"], gate["angle"])
+            self.ax.update_datalim([[x0, y0], [x1, y1]])
+            self.ax.autoscale_view()
+            self.selector = GateEllipseSelector(
+                self.ax,
+                self.ellipse,
+                interactive=True,
+                edgecolor=BERRY,
+                facecolor=CORAL,
+                grab_range=15,
+            )
+            self.selector.set_ellipse(gate["center"], gate["radii"], gate["angle"])
+            return ELLIPSE_HELP
         if kind == "rectangle":
             a, b, c, d = gate["bounds"]
             self.ax.update_datalim([[a, c], [b, d]])
@@ -246,11 +262,12 @@ class GateWindow(GateWindowActionsMixin, DraftEditor, RecoveryEditor, W.QMainWin
                 "and denominator cutoff. Saving does not mark gates reviewed."
             )
         if kind == "boolean":
-            return (
-                "Combined population: "
-                + (" " + gate["operation"].upper() + " ").join(gate["references"])
-                + ". Adjust its defining gates to change membership."
+            expr = (
+                f"NOT {gate['references'][0]}"
+                if gate["operation"] == "not"
+                else (" " + gate["operation"].upper() + " ").join(gate["references"])
             )
+            return f"Boolean population: {expr}. Adjust its defining gate(s) to change membership."
         low, high = gate["bounds"]
         for value in (low, high):
             if value is not None:

@@ -168,7 +168,7 @@ def test_recipe_json_schema_and_cli_command():
     assert schema["$schema"].startswith("https://json-schema.org/draft/2020-12")
     assert set(schema["required"]) == {"version", "compensation", "transforms", "gates"}
     gate_kinds = {variant["properties"]["kind"]["const"] for variant in schema["properties"]["gates"]["items"]["oneOf"]}
-    assert gate_kinds == {"polygon", "rectangle", "range", "quadrant", "ratio", "boolean"}
+    assert gate_kinds == {"polygon", "ellipse", "rectangle", "range", "quadrant", "ratio", "boolean"}
     range_variant = next(
         v for v in schema["properties"]["gates"]["items"]["oneOf"] if v["properties"]["kind"]["const"] == "range"
     )

@@ -100,46 +100,54 @@ class EditorState(WorkspaceState):
                 return
             self.move_split(name, threshold)
             return
-        candidate = copy.deepcopy(self.recipe)
-        exception = self.recipe.get("sample_overrides", {}).get(self.sample_id, {}).get(name, {})
-        if not self.sample_scope and key in exception and self.gate(name)[key] != value:
-            raise ValueError(
-                "This gate has a sample exception. Choose This sample only, or reset its exception."
-            )
-        if self.gate(name)[key] == value:
-            return
-        if self.sample_scope and self.sample_id:
-            effective = self.active_recipe
-            next(g for g in effective["gates"] if g["name"] == name)[key] = value
-            affected = mark_unreviewed(effective, name)
-            changes = candidate.setdefault("sample_overrides", {}).setdefault(self.sample_id, {})
-            changes.setdefault(name, {})[key] = value
-            for gate_name in affected:
-                changes.setdefault(gate_name, {})["reviewed"] = False
-            changes[name]["reviewed"] = True
-        else:
-            next(g for g in candidate["gates"] if g["name"] == name)[key] = value
-            self.invalidate(candidate, name)
-            next(g for g in candidate["gates"] if g["name"] == name)["reviewed"] = True
         label = "reshape gate"
         if key == "vertices":
             old_size = len(self.gate(name)[key])
             label = "added point" if len(value) > old_size else "removed point" if len(value) < old_size else label
+        self.geometry_patch(name, {key: value}, label=label)
+
+    def geometry_patch(self, name, patch, label="reshape gate"):
+        """Update one or more geometry fields on ``name`` in a single undoable edit."""
+        candidate = copy.deepcopy(self.recipe)
+        active_gate = self.gate(name)
+        exception = self.recipe.get("sample_overrides", {}).get(self.sample_id, {}).get(name, {})
+        if not self.sample_scope and any(k in exception for k in patch) and any(
+            active_gate.get(k) != v for k, v in patch.items()
+        ):
+            raise ValueError(
+                "This gate has a sample exception. Choose This sample only, or reset its exception."
+            )
+        if all(active_gate.get(k) == v for k, v in patch.items()):
+            return
+        if self.sample_scope and self.sample_id:
+            effective = self.active_recipe
+            next(g for g in effective["gates"] if g["name"] == name).update(patch)
+            affected = mark_unreviewed(effective, name)
+            changes = candidate.setdefault("sample_overrides", {}).setdefault(self.sample_id, {})
+            changes.setdefault(name, {}).update(patch)
+            for gate_name in affected:
+                changes.setdefault(gate_name, {})["reviewed"] = False
+            changes[name]["reviewed"] = True
+        else:
+            next(g for g in candidate["gates"] if g["name"] == name).update(patch)
+            self.invalidate(candidate, name)
+            next(g for g in candidate["gates"] if g["name"] == name)["reviewed"] = True
         self.apply(candidate, label=label)
 
     def change_gate_type(self, name, kind, y_channel=None, y_bounds=None, x_bounds=None):
         """Convert saved geometry, retaining identifiers, dependents and sample exceptions.
 
-        Polygon to rectangle uses its bounding box; projecting onto X removes the
-        Y restriction. Open ranges require explicit finite X/Y limits to become 2D.
-        All conversions require review, including rectangle/polygon boundary cases.
+        Polygon/ellipse to rectangle uses the bounding box; rectangle/polygon to ellipse
+        inscribes an ellipse in the bounding box; ellipse to polygon samples 16 vertices.
+        Open ranges require explicit finite X/Y limits to become 2D. All conversions
+        require review.
         """
         if self.sample_scope:
             raise ValueError("Gate types are shared. Select All samples to change gate type.")
         gate = self.gate(name)
-        supported = {"rectangle", "polygon", "range"}
+        supported = {"rectangle", "polygon", "ellipse", "range"}
         if gate is None or gate["kind"] not in supported or kind not in supported:
-            raise ValueError("Only rectangle, polygon and range gates can change type here.")
+            raise ValueError("Only rectangle, polygon, ellipse and range gates can change type here.")
         if gate.get("split_group"):
             raise ValueError("Linked −/+ split gates keep a shared threshold; delete the pair to change gate type.")
         old_kind = gate["kind"]
@@ -150,7 +158,16 @@ class EditorState(WorkspaceState):
         ):
             raise ValueError("Choose a second detector and finite Y bounds for a two-dimensional gate.")
 
-        def convert(geometry):
+        from .ellipse import ELLIPSE_KEYS, ellipse_boundary_points, ellipse_bounds, ellipse_from_bounds
+
+        def convert(geometry, fallback=None):
+            if old_kind == "ellipse":
+                src = {k: geometry.get(k, (fallback or {}).get(k)) for k in ELLIPSE_KEYS}
+                if kind == "polygon":
+                    pts = ellipse_boundary_points(src["center"], src["radii"], src["angle"], n=16, closed=False)
+                    return {"vertices": [[float(x), float(y)] for x, y in pts]}
+                bounds = ellipse_bounds(src["center"], src["radii"], src["angle"])
+                return {"bounds": bounds[:2] if kind == "range" else bounds}
             if old_kind == "polygon":
                 xs, ys = zip(*geometry["vertices"], strict=False)
                 bounds = [min(xs), max(xs), min(ys), max(ys)]
@@ -164,13 +181,17 @@ class EditorState(WorkspaceState):
             if kind == "polygon":
                 a, b, c, d = bounds
                 return {"vertices": [[a, c], [b, c], [b, d], [a, d]]}
+            if kind == "ellipse":
+                return ellipse_from_bounds(bounds)
             return {"bounds": bounds[:2] if kind == "range" else bounds}
 
         candidate = copy.deepcopy(self.recipe)
         shared = next(g for g in candidate["gates"] if g["name"] == name)
-        old_key = "vertices" if old_kind == "polygon" else "bounds"
+        old_keys = ELLIPSE_KEYS if old_kind == "ellipse" else (("vertices",) if old_kind == "polygon" else ("bounds",))
+        orig_shared = copy.deepcopy(shared)
         converted = convert(shared)
-        shared.pop(old_key)
+        for old_key in old_keys:
+            shared.pop(old_key, None)
         shared.update(converted)
         shared["kind"] = kind
         if kind == "range":
@@ -179,9 +200,10 @@ class EditorState(WorkspaceState):
             shared["channels"].append(y_channel)
         for changes in candidate.get("sample_overrides", {}).values():
             change = changes.get(name, {})
-            if old_key in change:
-                converted = convert(change)
-                change.pop(old_key)
+            if any(old_key in change for old_key in old_keys):
+                converted = convert(change, fallback=orig_shared)
+                for old_key in old_keys:
+                    change.pop(old_key, None)
                 change.update(converted)
         self.invalidate(candidate, name)
         self.apply(candidate)
