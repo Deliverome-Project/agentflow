@@ -111,6 +111,16 @@ def build_strategy(recipe, matrix=None):
                 gate["operation"],
                 [{"ref": ref, "path": paths[ref][:-1], "complement": False} for ref in gate["references"]],
             )
+        elif gate["kind"] == "ellipse":
+            from .ellipse import ellipse_covariance
+
+            operation = fk.gates.EllipsoidGate(
+                gate["name"],
+                dims,
+                [float(v) for v in gate["center"]],
+                ellipse_covariance(gate["radii"], gate["angle"]),
+                1.0,
+            )
         elif gate["kind"] == "polygon":
             operation = fk.gates.PolygonGate(gate["name"], dims, gate["vertices"])
         else:

@@ -189,13 +189,13 @@ class TransformDialog(W.QDialog):
             change = "unchanged" if old == new else f"{new - old:+,}"
             for column, value in enumerate([name, kind, f"{old:,} → {new:,} ({change})"]):
                 self.table.setItem(row, column, W.QTableWidgetItem(value))
-            polygons += kind == "polygon"
+            polygons += kind in {"polygon", "ellipse"}
         text = (
             f"{channel_label(state.prepared.sample, self.channel)}: {len(migrated)} gate(s) keep their "
             "signal boundaries; Apply clears their review and their descendants'. Shared by all samples."
         )
         if polygons:
-            text += " Polygon edges are densified so they follow the same signal path; small count changes remain."
+            text += " Polygon/ellipse boundaries are re-fit in the new scale; small count changes may remain."
         self.status.setText(text)
 
     def apply(self):

@@ -282,6 +282,13 @@ def draw_boundary(ax, gate, color="#e2655e", linewidth=1.7, pickable=False, reci
             for v in gate["bounds"]
             if v is not None
         ]
+    if gate["kind"] == "ellipse":
+        from .ellipse import ellipse_boundary_points
+
+        dense = ellipse_boundary_points(gate["center"], gate["radii"], gate["angle"], n=128)
+        return ax.plot(
+            dense[:, 0], dense[:, 1], color=color, linewidth=linewidth, picker=6 if pickable else False
+        )
     if gate["kind"] == "rectangle":
         a, b, c, d = gate["bounds"]
         points = np.array([[a, c], [b, c], [b, d], [a, d]])
@@ -358,6 +365,11 @@ def fixed_limits(recipe, channels, sample=None, gate=None, locked=None):
         points = None
         if gate["kind"] == "polygon":
             points = np.asarray(gate["vertices"], dtype=float)
+        elif gate["kind"] == "ellipse":
+            from .ellipse import ellipse_bounds
+
+            x0, x1, y0, y1 = ellipse_bounds(gate["center"], gate["radii"], gate["angle"])
+            points = np.array([[x0, y0], [x1, y1]], dtype=float)
         elif gate["kind"] in ("rectangle", "range"):
             values = [np.nan if v is None else v for v in gate["bounds"]]
             points = np.asarray(values, dtype=float).reshape(-1, 2).T
