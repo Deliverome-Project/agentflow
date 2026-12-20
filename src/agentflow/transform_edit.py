@@ -137,7 +137,7 @@ def _polygon(vertices, converters, tolerance=POLYGON_TOLERANCE):
 
 
 def migrate_geometry(geometry, specs, tolerance=POLYGON_TOLERANCE):
-    """Migrate one gate's ``bounds``/``vertices`` (a gate or a sample-override patch).
+    """Migrate one gate's geometry (a gate or a sample-override patch).
 
     ``specs`` holds an (old, new) transform pair per gate channel.
     """
@@ -145,6 +145,11 @@ def migrate_geometry(geometry, specs, tolerance=POLYGON_TOLERANCE):
     if "vertices" in geometry:
         converters = [(converter(old, new), converter(new, old)) for old, new in specs]
         result["vertices"] = _polygon(geometry["vertices"], converters, tolerance)
+    if "center" in geometry and "radii" in geometry and "angle" in geometry:
+        from .ellipse import migrate_ellipse
+
+        converters = [(converter(old, new), converter(new, old)) for old, new in specs]
+        result.update(migrate_ellipse(geometry, converters))
     if "bounds" in geometry:
         result["bounds"] = _bounds(geometry["bounds"], specs)
     return result
@@ -168,16 +173,23 @@ def retransform(recipe, channel, spec, tolerance=POLYGON_TOLERANCE):
     if spec == old_spec:
         return candidate, []
     names = affected_gates(recipe, channel)
+    orig_gates = {g["name"]: g for g in recipe["gates"]}
     gates = {g["name"]: g for g in candidate["gates"]}
     for name in names:
         gate = gates[name]
+        recipe_gate = orig_gates[name]
         specs = [
             (old_spec, spec) if c == channel else (recipe["transforms"][c],) * 2 for c in gate["channels"]
         ]
         gate.update(migrate_geometry(gate, specs, tolerance))
         for changes in candidate.get("sample_overrides", {}).values():
             if name in changes:
-                changes[name].update(migrate_geometry(changes[name], specs, tolerance))
+                patch = changes[name]
+                if gate["kind"] == "ellipse" and any(k in patch for k in ("center", "radii", "angle")):
+                    merged = {k: patch.get(k, recipe_gate[k]) for k in ("center", "radii", "angle")}
+                    patch.update(migrate_geometry(merged, specs, tolerance))
+                else:
+                    patch.update(migrate_geometry(patch, specs, tolerance))
     validate(candidate)
     return candidate, names
 

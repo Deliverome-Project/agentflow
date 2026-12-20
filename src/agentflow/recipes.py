@@ -53,10 +53,21 @@ def validate(recipe):
             raise ValueError("Every gate channel requires an explicit transform")
         if gate["kind"] == "boolean":
             refs = gate.get("references", [])
-            if gate.get("operation") not in ("and", "or") or len(refs) < 2 or len(set(refs)) != len(refs):
-                raise ValueError("Boolean gates need AND/OR and at least two distinct earlier populations")
+            op = gate.get("operation")
+            if op == "not":
+                if len(refs) != 1:
+                    raise ValueError("Boolean NOT gate requires exactly one earlier population reference")
+            elif op in ("and", "or"):
+                if len(refs) < 2 or len(set(refs)) != len(refs):
+                    raise ValueError("Boolean gates need AND/OR and at least two distinct earlier populations")
+            else:
+                raise ValueError("Boolean operation must be 'and', 'or', or 'not'")
             if not set(refs) <= (seen - {"root"}):
                 raise ValueError("Boolean references must precede the gate")
+        elif gate["kind"] == "ellipse":
+            from .ellipse import validate_ellipse
+
+            validate_ellipse(gate)
         elif gate["kind"] == "polygon":
             points = np.asarray(gate["vertices"], dtype=float)
             if points.ndim != 2 or points.shape[1] != 2 or len(points) < 3:
@@ -90,7 +101,7 @@ def validate(recipe):
             if bounds[0] >= bounds[1] or bounds[2] >= bounds[3]:
                 raise ValueError("Rectangle minimum must be below maximum")
         else:
-            raise ValueError("Gate kind must be polygon, rectangle, or range")
+            raise ValueError("Gate kind must be polygon, ellipse, rectangle, range, quadrant, ratio, or boolean")
         seen.add(gate["name"])
     from .workspace_validation import validate_workspace
     validate_workspace(recipe, seen)
