@@ -2,6 +2,7 @@
 
 from matplotlib.widgets import RectangleSelector, SpanSelector
 
+from .ellipse_selector import GateEllipseSelector
 from .gate_selectors import GatePolygonSelector
 from .plot_views import apply_axes, draw_events, fixed_limits, set_limits
 
@@ -33,6 +34,11 @@ class DraftEditor:
             self.selector = GatePolygonSelector(self.ax, self.polygon, useblit=True, grab_range=15)
             self.help.setText(
                 "Click vertices; double-click or click the first to finish. Escape cancels drawing."
+            )
+        elif draft["kind"] == "ellipse":
+            self.selector = GateEllipseSelector(self.ax, self.ellipse, interactive=False)
+            self.help.setText(
+                "Drag an ellipse. Resize or rotate handles after drawing. Escape cancels drawing."
             )
         elif draft["kind"] == "range":
             self.selector = SpanSelector(self.ax, self.span, "horizontal", useblit=True)

@@ -16,12 +16,11 @@ def validate_workspace(recipe, seen):
             not gate["name"].strip()
             or gate["name"] in names
             or gate["parent"] not in seen
-            or gate["kind"] not in {"rectangle", "polygon", "range"}
+            or gate["kind"] not in {"rectangle", "polygon", "ellipse", "range"}
             or len(gate["channels"]) not in ({1, 2} if gate["kind"] == "range" else {2})
             or len(set(gate["channels"])) != len(gate["channels"])
             or not set(gate["channels"]) <= recipe["transforms"].keys()
-            or "bounds" in gate
-            or "vertices" in gate
+            or any(k in gate for k in ("bounds", "vertices", "center", "radii", "angle"))
         ):
             raise ValueError(
                 "Unfinished populations need a unique name, existing parent and two distinct detectors"

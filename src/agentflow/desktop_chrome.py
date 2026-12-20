@@ -235,7 +235,7 @@ def _build_plot_card(win):
     win.drawing_tools_layout = drawing_tools
     drawing_tools.addWidget(label("Gate", "muted"))
     win.gate_type = W.QComboBox(objectName="active_gate_type")
-    win.gate_type.addItems(["rectangle", "polygon", "range"])
+    win.gate_type.addItems(["rectangle", "polygon", "ellipse", "range"])
     win.gate_type.setToolTip(
         "Change the selected population without deleting its children. "
         "Rectangle uses the bounding box; range keeps only X. Changes require review."

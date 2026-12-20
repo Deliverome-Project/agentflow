@@ -76,7 +76,7 @@ def parser():
     edit.add_argument("--x")
     edit.add_argument("--y")
     edit.add_argument("--parent", default="root")
-    edit.add_argument("--kind", choices=["polygon", "rectangle", "range"], default="polygon")
+    edit.add_argument("--kind", choices=["polygon", "ellipse", "rectangle", "range"], default="polygon")
     edit.add_argument("--compensation", choices=["none", "fcs"])
     run = commands.add_parser("run", help="Analyze every sample and write a report without opening a GUI")
     run.add_argument("samples")
@@ -191,6 +191,10 @@ def open_editor(args):
         }
         if args.kind == "polygon":
             gate["vertices"] = [low.tolist(), [high[0], low[1]], high.tolist(), [low[0], high[1]]]
+        elif args.kind == "ellipse":
+            from .ellipse import ellipse_from_bounds
+
+            gate.update(ellipse_from_bounds([low[0], high[0], low[1], high[1]]))
         elif args.kind == "rectangle":
             gate["bounds"] = [low[0], high[0], low[1], high[1]]
         else:
